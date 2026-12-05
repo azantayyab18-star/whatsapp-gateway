@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>WhatsAppGateway.Infrastructure</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.11" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.11">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <!--
+      Npgsql.EntityFrameworkCore.PostgreSQL 10.0.3 declares a dependency of
+      "Microsoft.EntityFrameworkCore.Relational (>= 10.0.4 && < 11.0.0)" — a
+      floor, not an exact pin. Without an explicit reference of our own,
+      different projects in this solution can resolve that floor to
+      different actual versions depending on what else is in their
+      dependency graph, which is what produced the MSB3277 warning (10.0.4,
+      10.0.10, 10.0.11 all appearing). Pinning it here, at the same 10.0.11
+      used everywhere else, forces one consistent version and satisfies
+      Npgsql's floor (10.0.11 >= 10.0.4).
+    -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.11" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Http.Polly" Version="10.0.0" />
+    <!-- Phase 7: WebhookDeliveryWorker/EngineEventPollingWorker derive from
+         BackgroundService (Microsoft.Extensions.Hosting), which
+         Microsoft.Extensions.Http does not transitively provide. -->
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WhatsAppGateway.Application\WhatsAppGateway.Application.csproj" />
+    <ProjectReference Include="..\WhatsAppGateway.Domain\WhatsAppGateway.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

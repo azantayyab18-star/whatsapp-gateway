@@ -1,0 +1,12 @@
+# Secrets
+.env
+
+# Build output
+bin/
+obj/
+*.user
+.vs/
+
+# Engine session data when run outside Docker (WhatsApp device keys!)
+whatsapp-engine/data/
+.run/

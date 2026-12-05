@@ -1,0 +1,70 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-whatsapp_gateway}
+      POSTGRES_USER: ${POSTGRES_USER:-gateway}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"   # exposed for local dev only; remove/bind to localhost in production
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gateway}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  whatsapp-engine:
+    build:
+      context: .
+      dockerfile: docker/engine.Dockerfile
+    restart: unless-stopped
+    environment:
+      ENGINE_LISTEN_ADDR: ":8081"
+      # real (default): whatsmeow, talks to WhatsApp. simulated: in-memory fake for tests.
+      ENGINE_MODE: ${ENGINE_MODE:-real}
+      WHATSAPP_SESSION_DIR: "/data/sessions"
+      # whatsmeow's own logging: DEBUG, INFO, WARN (default) or ERROR.
+      WHATSMEOW_LOG_LEVEL: ${WHATSMEOW_LOG_LEVEL:-WARN}
+      # Label shown on the phone under Linked devices (applied at pairing).
+      WHATSAPP_DEVICE_NAME: ${WHATSAPP_DEVICE_NAME:-WhatsApp Gateway}
+    volumes:
+      - whatsapp-sessions:/data/sessions
+    # Intentionally no `ports:` mapping — this service must stay unreachable
+    # from outside the Docker network. Only `api` talks to it, over the
+    # internal `whatsapp-gateway_default` network, at http://whatsapp-engine:8081.
+    expose:
+      - "8081"
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      DATABASE_CONNECTION_STRING: >-
+        Host=postgres;Port=5432;Database=${POSTGRES_DB:-whatsapp_gateway};
+        Username=${POSTGRES_USER:-gateway};Password=${POSTGRES_PASSWORD}
+      # Read by WhatsAppEngineOptions (section WhatsAppEngine, key BaseUrl).
+      WhatsAppEngine__BaseUrl: "http://whatsapp-engine:8081"
+      # Apply pending EF Core migrations when the API starts (local/dev convenience).
+      Database__MigrateOnStartup: "true"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      API_KEY_HASH_SECRET: ${API_KEY_HASH_SECRET:?API_KEY_HASH_SECRET is required}
+      # Phase 7 — AES-256-GCM key used to encrypt webhook secrets at rest
+      # (see docs/security.md). Generate with: openssl rand -base64 32
+      WEBHOOK_SECRET_ENCRYPTION_KEY: ${WEBHOOK_SECRET_ENCRYPTION_KEY:?WEBHOOK_SECRET_ENCRYPTION_KEY is required}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      whatsapp-engine:
+        condition: service_started
+
+volumes:
+  postgres-data:
+  whatsapp-sessions:

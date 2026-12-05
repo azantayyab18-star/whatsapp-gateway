@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="SSH.NET" Version="2026.0.0" />
+    <PackageReference Include="xunit" Version="2.9.0" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="FluentAssertions" Version="6.12.1" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.0" />
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.12.0" />
+    <!--
+      This project references both Api and Infrastructure directly (see
+      ProjectReferences below), which is a diamond: Api -> Infrastructure,
+      and this project -> Infrastructure again on a separate path. That
+      let NuGet resolve Microsoft.EntityFrameworkCore.Relational to a
+      different version here than in Infrastructure itself, producing the
+      MSB3277 conflict warning. This project also uses EF Core types
+      directly (DatabaseIntegrationTests.cs), so pinning both packages
+      explicitly, at the same 10.0.11 used in Infrastructure, is the fix —
+      not an unrelated addition.
+    -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.11" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.11" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\WhatsAppGateway.Api\WhatsAppGateway.Api.csproj" />
+    <ProjectReference Include="..\..\src\WhatsAppGateway.Infrastructure\WhatsAppGateway.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>
