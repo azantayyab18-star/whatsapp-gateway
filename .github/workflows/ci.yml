@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props', '**/NuGet.Config') }}
+          restore-keys: ${{ runner.os }}-nuget-
+      - run: docker info
+      - run: docker build -f docker/engine.Dockerfile -t whatsapp-gateway-engine:ci .
+      - run: dotnet build WhatsAppGateway.sln
+      - run: dotnet test WhatsAppGateway.sln --no-build
+        env:
+          GATEWAY_TEST_ENGINE_IMAGE: whatsapp-gateway-engine:ci
+
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: whatsapp-engine
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: whatsapp-engine/go.mod
+          cache-dependency-path: whatsapp-engine/go.sum
+      - run: go vet ./...
+      - run: go test ./...
+
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  api-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker build -f docker/api.Dockerfile .

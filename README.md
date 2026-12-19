@@ -12,7 +12,7 @@ A self-hosted developer testing service with a React dashboard, an ASP.NET Core 
 Admins use the same sign-in page. Register the intended account first, then run the following on the host and sign in again. Verify the account belongs to you before granting the role.
 
 ```sh
-docker compose run --rm api promote-admin your-email@example.com
+docker compose exec api dotnet WhatsAppGateway.Api.dll promote-admin your-email@example.com
 ```
 
 The admin overview shows registered accounts, instance counts and queued messages. A newly registered account always starts as a developer. Upgrades put pre-existing single-tenant data and keys in a separate legacy workspace. Existing keys and the `create-api-key` bootstrap command continue to use that workspace.
@@ -36,5 +36,6 @@ Outbound delivery is at least once. If WhatsApp accepts a message and the API cr
 ## Development and deployment
 
 - Run the C# suite with `dotnet test WhatsAppGateway.sln` using .NET 10 and Docker for the integration tests. Run the engine tests from `whatsapp-engine` with `go test ./...`.
+- CI runs the .NET and Go suites, builds the dashboard, and builds both Docker images on pushes and pull requests.
 - Build React from `dashboard` with `npm ci && npm run build`. Compose serves these assets from the API. For local development outside Docker, copy the contents of `dashboard/dist` into `src/WhatsAppGateway.Api/wwwroot`.
 - See the [Oracle and Vercel deployment guide](docs/oracle-vercel.md), [API reference](docs/API.md) and [real-device test plan](docs/real-whatsapp-test-plan.md).

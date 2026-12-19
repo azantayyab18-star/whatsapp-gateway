@@ -1,11 +1,9 @@
 # Security
 
-Planned controls (see section 13 of the build spec): HTTPS, API key auth,
-rate limiting, input validation, request size limits, secure headers, CORS,
-structured/audit logging, secrets via environment variables only, safe file
-uploads, SSRF protection for media URLs, and HMAC-signed webhooks with replay
-protection. Implemented incrementally; this doc tracks what's actually live
-as of each phase rather than the full target state.
+The gateway enforces workspace ownership, account quotas, and request rate
+limits. Production requires an invite code unless the operator explicitly
+enables open registration. Authentication and request logging share the
+client IP provided by the configured trusted proxy chain.
 
 ## Webhook secrets (Phase 7)
 

@@ -17,7 +17,11 @@ curl --fail "https://YOUR_GATEWAY_HOST/health"
 curl --fail "https://YOUR_GATEWAY_HOST/health/workers"
 ```
 
-Register your admin account at the HTTPS gateway URL and grant the role using the host command in the README. The same account will work through Vercel.
+Register your admin account at the HTTPS gateway URL and grant the role with the command below. The same account will work through Vercel.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.oracle.yml exec api dotnet WhatsAppGateway.Api.dll promote-admin your-email@example.com
+```
 
 ## Vercel
 

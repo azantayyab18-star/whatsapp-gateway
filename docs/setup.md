@@ -8,7 +8,7 @@ Quick start with Docker (recommended):
 3. `ASPNETCORE_ENVIRONMENT=Development docker compose up -d --build` starts postgres, the WhatsApp engine
    (`ENGINE_MODE=real`) and the API on `http://localhost:8080`. The API
    applies migrations on startup via the local override, which publishes PostgreSQL on loopback.
-4. `docker compose run --rm api create-api-key admin` prints your first API
+4. `docker compose exec api dotnet WhatsAppGateway.Api.dll create-api-key admin` prints your first API
    key (shown once).
 5. Pair a phone: `./scripts/pair-whatsapp.ps1 -ApiKey <key>`. See
    [real-whatsapp-test-plan.md](real-whatsapp-test-plan.md) for the full

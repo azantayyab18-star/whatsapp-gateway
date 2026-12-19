@@ -13,22 +13,31 @@ namespace WhatsAppGateway.IntegrationTests;
 
 public class EngineIntegrationTests : IAsyncLifetime
 {
-    private IFutureDockerImage _image = default!;
+    private IFutureDockerImage? _builtImage;
     private IContainer _container = default!;
     private WhatsMeowEngineClient _client = default!;
     private HttpClient _httpClient = default!;
 
     public async Task InitializeAsync()
     {
-        _image = new ImageFromDockerfileBuilder()
-            .WithDockerfileDirectory(CommonDirectoryPath.GetSolutionDirectory(), string.Empty)
-            .WithDockerfile("docker/engine.Dockerfile")
-            .WithCleanUp(true)
-            .Build();
-        await _image.CreateAsync();
+        var prebuiltImage = Environment.GetEnvironmentVariable("GATEWAY_TEST_ENGINE_IMAGE");
+        IImage image;
+        if (string.IsNullOrWhiteSpace(prebuiltImage))
+        {
+            _builtImage = new ImageFromDockerfileBuilder()
+                .WithDockerfileDirectory(CommonDirectoryPath.GetSolutionDirectory(), string.Empty)
+                .WithDockerfile("docker/engine.Dockerfile")
+                .WithCleanUp(true)
+                .Build();
+            await _builtImage.CreateAsync();
+            image = _builtImage;
+        }
+        else
+        {
+            image = new DockerImage(prebuiltImage);
+        }
 
-        _container = new ContainerBuilder(_image)
-            .WithImage(_image)
+        _container = new ContainerBuilder(image)
             .WithPortBinding(8081, assignRandomHostPort: true)
             .WithEnvironment("ENGINE_LISTEN_ADDR", ":8081")
             .WithEnvironment("ENGINE_MODE", "simulated")
@@ -47,9 +56,15 @@ public class EngineIntegrationTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        _httpClient.Dispose();
-        await _container.DisposeAsync();
-        await _image.DisposeAsync();
+        _httpClient?.Dispose();
+        if (_container is not null)
+        {
+            await _container.DisposeAsync();
+        }
+        if (_builtImage is not null)
+        {
+            await _builtImage.DisposeAsync();
+        }
     }
 
     [Fact]
