@@ -153,6 +153,7 @@ builder.Services.AddScoped<IMessageService>(sp =>
         sp.GetRequiredService<IWhatsAppEngine>(),
         sp.GetRequiredService<IValidator<SendTextRequest>>(),
         sp.GetRequiredService<IValidator<SendMediaRequest>>(),
+        sp.GetRequiredService<ILogger<MessageService>>(),
         sp.GetRequiredService<IWebhookService>(),
         maxAttempts);
 });

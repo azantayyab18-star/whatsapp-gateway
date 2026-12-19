@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using FluentAssertions;
 using Moq;
 using WhatsAppGateway.Application.Common;
@@ -26,7 +27,7 @@ public class MessageServiceTests
 
         _service = new MessageService(
             _messages.Object, _instances.Object, _engine.Object,
-            new SendTextRequestValidator(), new SendMediaRequestValidator());
+            new SendTextRequestValidator(), new SendMediaRequestValidator(), NullLogger<MessageService>.Instance);
     }
 
     private void SetConnectedInstance(Guid instanceId) =>
@@ -57,6 +58,27 @@ public class MessageServiceTests
         _messages.Verify(r => r.UpdateAsync(Guid.Empty,
             It.Is<Message>(m => m.Status == MessageStatus.Sent && m.ExternalMessageId == "SIMULATED-MSG:1"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SendTextAsync_returns_sent_when_webhook_dispatch_fails()
+    {
+        var id = Guid.NewGuid();
+        SetConnectedInstance(id);
+        _engine.Setup(e => e.SendTextAsync(id, "923001234567", "hello", default))
+            .ReturnsAsync(Result<EngineSendResult>.Success(new EngineSendResult("wamid", "sent")));
+        var webhooks = new Mock<IWebhookService>();
+        webhooks.Setup(w => w.DispatchEventAsync(Guid.Empty, "message.sent", id.ToString(), It.IsAny<object>(), default))
+            .ThrowsAsync(new InvalidOperationException("could not queue webhook"));
+        var service = new MessageService(_messages.Object, _instances.Object, _engine.Object,
+            new SendTextRequestValidator(), new SendMediaRequestValidator(), NullLogger<MessageService>.Instance,
+            webhooks.Object);
+
+        var result = await service.SendTextAsync(Guid.Empty, id, new SendTextRequest("923001234567", "hello"), default);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("Sent", result.Value!.Status);
+        webhooks.VerifyAll();
     }
 
     [Fact]
@@ -146,7 +168,7 @@ public class MessageServiceTests
         // budget (Step 4 — no infinite retries).
         var service = new MessageService(
             _messages.Object, _instances.Object, _engine.Object,
-            new SendTextRequestValidator(), new SendMediaRequestValidator(), maxAttempts: 1);
+            new SendTextRequestValidator(), new SendMediaRequestValidator(), NullLogger<MessageService>.Instance, maxAttempts: 1);
 
         var result = await service.SendTextAsync(Guid.Empty, instanceId, new SendTextRequest("923001234567", "hello"), default);
 

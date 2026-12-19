@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using FluentValidation;
 using WhatsAppGateway.Application.Common;
 using WhatsAppGateway.Application.DTOs;
@@ -21,6 +22,7 @@ public class MessageService : IMessageService
     private readonly IWhatsAppEngine _engine;
     private readonly IValidator<SendTextRequest> _textValidator;
     private readonly IValidator<SendMediaRequest> _mediaValidator;
+    private readonly ILogger<MessageService> _logger;
     private readonly IWebhookService? _webhookService;
 
     // Step 4 — RetryPendingAsync's/ApplySendResultAsync's max-attempts
@@ -42,6 +44,7 @@ public class MessageService : IMessageService
         IWhatsAppEngine engine,
         IValidator<SendTextRequest> textValidator,
         IValidator<SendMediaRequest> mediaValidator,
+        ILogger<MessageService> logger,
         IWebhookService? webhookService = null,
         int maxAttempts = 5)
     {
@@ -51,6 +54,7 @@ public class MessageService : IMessageService
         _textValidator = textValidator;
         _mediaValidator = mediaValidator;
         _webhookService = webhookService;
+        _logger = logger;
         _maxAttempts = maxAttempts;
     }
 
@@ -357,20 +361,27 @@ public class MessageService : IMessageService
         // failures a subscriber would want to know about.
         if (sendResult.IsSuccess)
         {
-            await (_webhookService?.DispatchEventAsync(
-                userId,
-                "message.sent",
-                message.InstanceId.ToString(),
-                new
-                {
-                    messageId = message.Id,
-                    instanceId = message.InstanceId,
-                    to = message.RemoteJid,
-                    type = message.MessageType.ToString(),
-                    externalMessageId = message.ExternalMessageId,
-                    sentAt = message.SentAt
-                },
-                ct) ?? Task.CompletedTask);
+            try
+            {
+                await (_webhookService?.DispatchEventAsync(
+                    userId,
+                    "message.sent",
+                    message.InstanceId.ToString(),
+                    new
+                    {
+                        messageId = message.Id,
+                        instanceId = message.InstanceId,
+                        to = message.RemoteJid,
+                        type = message.MessageType.ToString(),
+                        externalMessageId = message.ExternalMessageId,
+                        sentAt = message.SentAt
+                    },
+                    ct) ?? Task.CompletedTask);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Message {MessageId} was sent but its webhook could not be queued", message.Id);
+            }
         }
     }
 
