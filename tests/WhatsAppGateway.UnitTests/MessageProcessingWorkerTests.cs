@@ -13,10 +13,6 @@ using Xunit;
 
 namespace WhatsAppGateway.UnitTests;
 
-// Phase 8, Steps 3/4/6 — same shape as WebhookDeliveryWorkerTests (Phase 7):
-// exercises MessageProcessingWorker's one poll cycle through its public
-// ExecuteAsync/StartAsync surface, using a real minimal DI container with
-// mocked leaf services rather than hand-mocking IServiceScopeFactory.
 public class MessageProcessingWorkerTests
 {
     private static (MessageProcessingWorker Worker, Mock<IMessageRepository> Messages, Mock<IMessageService> MessageService)
@@ -99,9 +95,6 @@ public class MessageProcessingWorkerTests
         messageService.Setup(s => s.RetryPendingAsync(Guid.Empty, bad.Id, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("boom"));
 
-        // Must not throw out of ExecuteAsync/StartAsync (Step 3 — one bad
-        // job can't kill the worker), and the second message must still
-        // get its own retry attempt.
         var act = async () => await RunOnePollAsync(worker);
         await act.Should().NotThrowAsync();
 

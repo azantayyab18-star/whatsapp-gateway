@@ -13,22 +13,13 @@ public class InstanceService : IInstanceService
     private readonly IInstanceRepository _repository;
     private readonly IWhatsAppEngine _engine;
     private readonly IValidator<CreateInstanceRequest> _createValidator;
-    private readonly IWebhookService? _webhookService;
+    private readonly IWebhookService _webhookService;
 
-    // webhookService is optional (defaults to null, and every call site
-    // below no-ops when it's null) purely so this constructor stays
-    // backward compatible with every existing 3-argument call —
-    // InstanceServiceTests' Mock-based tests weren't written to expect a
-    // webhook dependency, and there's no reason those existing tests'
-    // constructor calls need to change just because Phase 7 adds
-    // instance.* webhook dispatch (Step 10) as an additional side effect,
-    // not a change to any of InstanceService's existing behavior. Program.cs
-    // registers the real IWebhookService, so production always has it.
     public InstanceService(
         IInstanceRepository repository,
         IWhatsAppEngine engine,
         IValidator<CreateInstanceRequest> createValidator,
-        IWebhookService? webhookService = null)
+        IWebhookService webhookService)
     {
         _repository = repository;
         _engine = engine;
@@ -71,13 +62,6 @@ public class InstanceService : IInstanceService
             : AppError.NotFound(ErrorCodes.InstanceNotFound, $"Instance '{instanceId}' was not found.");
     }
 
-    // Connect/QR/Logout now genuinely call IWhatsAppEngine (Phase 6). None
-    // of them update Instance.Status until the engine confirms the
-    // operation — per Phase 6's Step 5, the database must never claim a
-    // state the engine hasn't actually confirmed. On engine failure, the
-    // instance is marked Error with the failure recorded in LastError,
-    // rather than left silently unchanged, so GetStatusAsync reflects
-    // reality either way.
 
     public async Task<Result<bool>> ConnectAsync(Guid userId, Guid instanceId, CancellationToken ct)
     {
@@ -177,15 +161,6 @@ public class InstanceService : IInstanceService
             return AppError.NotFound(ErrorCodes.InstanceNotFound, $"Instance '{instanceId}' was not found.");
         }
 
-        // Pulls and syncs from the engine on every read, rather than
-        // trusting a possibly-stale database value. This engine has no real
-        // background event source to push state changes from (see the Go
-        // engine's manager.go doc comment — it's simulated, synchronous, no
-        // asynchronous WhatsApp events actually occur) so pull-on-read is
-        // the honest mechanism for this phase; a push-based event callback
-        // (Step 9/10) would only be meaningful once a real, asynchronously-
-        // updating engine exists behind IWhatsAppEngine — noted as a Phase
-        // 7+ item, not built here against a source that can't produce it.
         var liveStatus = await _engine.GetStatusAsync(instanceId, ct);
         if (liveStatus.IsSuccess && Enum.TryParse<InstanceStatus>(liveStatus.Value!.Status, out var parsedStatus))
         {
@@ -201,13 +176,6 @@ public class InstanceService : IInstanceService
 
                 await _repository.UpdateAsync(userId, instance, ct);
 
-                // Step 10 — dispatch only on an actual status *transition*
-                // detected by this sync, not on every poll: GetStatusAsync
-                // is called far more often than the instance's real status
-                // actually changes (every status-read request hits this
-                // method), so gating on previousStatus != parsedStatus is
-                // what keeps this from spamming a webhook subscriber once
-                // per read instead of once per real event.
                 if (previousStatus != parsedStatus)
                 {
                     var eventType = parsedStatus switch
@@ -224,24 +192,6 @@ public class InstanceService : IInstanceService
                 }
             }
         }
-        // Phase 8, Step 7 — a confirmed EngineSessionNotFound (the engine's
-        // own 404 — see WhatsMeowEngineClient's Step 10 mapping) means the
-        // engine genuinely has no memory of this instance right now, most
-        // commonly because it restarted and lost all in-memory session
-        // state (see the Go engine's manager.go doc comment — it holds
-        // sessions in memory only). That's different from every other
-        // engine-call failure below (timeout, connection refused, 5xx),
-        // which stay silently ignored here precisely because they're
-        // transient blips that shouldn't overwrite a DB status that's
-        // probably still accurate. A confirmed "no session" is not a
-        // blip — leaving the DB saying Connected forever after this would
-        // be exactly the stale-state problem Step 7 calls out
-        // ("instance marked Connected while engine session is gone"), so
-        // it's corrected to Disconnected here rather than left stale.
-        // Scoped to statuses where an active/pending session would
-        // otherwise be implied — Created (never connected), LoggedOut and
-        // Disconnected (already reflect no session) are left alone; there's
-        // nothing to correct there.
         else if (!liveStatus.IsSuccess && liveStatus.Error!.Code == ErrorCodes.EngineSessionNotFound
             && instance.Status is InstanceStatus.Connected or InstanceStatus.Connecting
                 or InstanceStatus.QrRequired or InstanceStatus.Error)
@@ -272,13 +222,8 @@ public class InstanceService : IInstanceService
         return AppError.ServiceUnavailable(ErrorCodes.WhatsAppEngineUnavailable, errorMessage);
     }
 
-    // No-ops when _webhookService is null (see the constructor's doc
-    // comment) — DispatchEventAsync itself only ever creates durable
-    // WebhookDelivery rows (Step 8/9); it never performs the outbound HTTP
-    // call itself, so this can't turn an instance-lifecycle operation into
-    // one that's slow or fails because of a subscriber's endpoint.
     private Task DispatchInstanceEventAsync(Guid userId, string eventType, Instance instance, CancellationToken ct) =>
-        _webhookService?.DispatchEventAsync(
+        _webhookService.DispatchEventAsync(
             userId,
             eventType,
             instance.Id.ToString(),
@@ -290,7 +235,7 @@ public class InstanceService : IInstanceService
                 phoneNumber = instance.PhoneNumber,
                 lastError = instance.LastError
             },
-            ct) ?? Task.CompletedTask;
+            ct);
 
     private static InstanceDto ToDto(Instance i) => new(
         i.Id, i.Name, i.PhoneNumber, i.Status.ToString(), i.CreatedAt, i.UpdatedAt, i.LastConnectedAt, i.LastError);

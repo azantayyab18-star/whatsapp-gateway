@@ -6,11 +6,6 @@ using WhatsAppGateway.Application.Interfaces;
 
 namespace WhatsAppGateway.Api.Controllers;
 
-// Read-only on purpose: IWebhookDeliveryService.RecordAttemptResultAsync
-// exists (Phase 4) but is not exposed here. Recording what happened when
-// *we* attempted a delivery is the future retry worker's job (Phase 7),
-// called via DI directly — it isn't something an external API caller should
-// be able to report on the gateway's behalf.
 [ApiController]
 [Authorize]
 [Route("api/v1/webhook-deliveries")]

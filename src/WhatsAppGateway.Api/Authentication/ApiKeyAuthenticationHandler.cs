@@ -7,10 +7,6 @@ using WhatsAppGateway.Application.Interfaces;
 
 namespace WhatsAppGateway.Api.Authentication;
 
-// Standard ASP.NET Core authentication-scheme pattern (not a competing
-// ad-hoc middleware) — none existed before Phase 5. All validity logic
-// (revoked/expired/active, hash comparison) lives in IApiKeyService
-// (Phase 4) and is called exactly once here, not reimplemented.
 public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthenticationOptions>
 {
     private const string HeaderName = "Authorization";

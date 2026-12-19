@@ -8,14 +8,6 @@ using Xunit;
 
 namespace WhatsAppGateway.UnitTests;
 
-// Phase 7, Step 5-7 — exercises HttpWebhookDeliverySender's signing and
-// retry-classification logic with a fake HttpMessageHandler, no real
-// network. Deliveries to a literal private/loopback IP are used for the
-// SSRF-guard tests specifically because that path never needs DNS
-// (IPAddress.TryParse succeeds immediately) — it's exercisable
-// deterministically offline, unlike the hostname-resolution path, which
-// EngineIntegrationTests-style Testcontainers coverage would be the
-// better place for.
 public class HttpWebhookDeliverySenderTests
 {
     private sealed class FakeHandler : HttpMessageHandler
@@ -130,7 +122,6 @@ public class HttpWebhookDeliverySenderTests
         result.IsTransient.Should().BeTrue();
     }
 
-    // --- Phase 7, Step 20: SSRF guard ---
 
     [Theory]
     [InlineData("https://127.0.0.1/hook")]

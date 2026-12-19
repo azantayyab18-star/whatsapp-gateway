@@ -7,21 +7,6 @@ using WhatsAppGateway.Application.Interfaces;
 
 namespace WhatsAppGateway.Infrastructure.Engine;
 
-// The single HTTP boundary between the .NET gateway and the Go engine —
-// every call the Application layer makes to IWhatsAppEngine ends up here,
-// nowhere else. Registered as a typed HttpClient (AddHttpClient<...>) in
-// Program.cs, so the HttpClient itself is DI-managed, never `new
-// HttpClient()`'d inside a method.
-//
-// Phase 8, Step 10 — failure mapping is no longer a single collapsed code.
-// Connection failures, timeouts, malformed/empty bodies, and engine 5xx
-// responses all still map to WhatsAppEngineUnavailable (503) — genuinely
-// transient, worth retrying. The engine's own 404 ("instance not found" —
-// see the Go engine's writeEngineError) and 409 ("not connected") are
-// distinguished from that, since neither is fixed by retrying the same
-// request — see ErrorCodes.EngineSessionNotFound/EngineInstanceNotConnected's
-// doc comments for what each now enables downstream (MessageService's retry
-// classification, InstanceService.GetStatusAsync's stale-state recovery).
 public class WhatsMeowEngineClient : IWhatsAppEngine
 {
     private readonly HttpClient _http;
@@ -197,12 +182,6 @@ public class WhatsMeowEngineClient : IWhatsAppEngine
         var statusCode = response.StatusCode;
         response.Dispose();
 
-        // Never surface the engine's actual response body to API
-        // consumers or logs (Step 10/20) — only its status code, which is
-        // enough to classify the failure. The Go engine's writeEngineError
-        // is what actually produces 404/409 for these two specific cases;
-        // everything else (including any other 4xx it might someday
-        // return, and all 5xx) stays WhatsAppEngineUnavailable.
         switch (statusCode)
         {
             case HttpStatusCode.NotFound:

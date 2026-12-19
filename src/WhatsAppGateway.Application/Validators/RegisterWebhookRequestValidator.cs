@@ -19,11 +19,6 @@ public class RegisterWebhookRequestValidator : AbstractValidator<RegisterWebhook
             .NotEmpty()
             .Must(u => Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme == "https")
             .WithMessage("Webhook url must be an https:// URL.")
-            // Phase 7, Step 20 — cheap, early SSRF rejection for the literal-IP
-            // case (e.g. "https://169.254.169.254/"). Hostnames are checked
-            // more robustly at delivery time (HttpWebhookDeliverySender,
-            // after DNS resolution) — a validator shouldn't perform DNS I/O,
-            // and a hostname's resolved address can change afterward anyway.
             .Must(NotTargetALiteralDisallowedAddress)
             .WithMessage("Webhook url must not target a private, loopback, or link-local address.");
 

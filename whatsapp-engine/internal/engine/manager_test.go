@@ -93,7 +93,6 @@ func TestLogout_clearsSessionState(t *testing.T) {
 	}
 }
 
-// --- Phase 7: event queue ---
 
 func TestPeekEvents_onEmptyQueue_returnsEmptyNotNil(t *testing.T) {
 	m := NewManager()

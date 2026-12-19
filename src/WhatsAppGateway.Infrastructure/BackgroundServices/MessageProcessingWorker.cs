@@ -51,8 +51,6 @@ public class MessageProcessingWorker : BackgroundService
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // A single bad poll/message must not kill the worker
-                    // permanently (Step 3) — log and try again next tick.
                     _logger.LogError(ex, "Message processing worker {WorkerId} poll failed", _workerId);
                 }
             } while (await timer.WaitForNextTickAsync(stoppingToken));

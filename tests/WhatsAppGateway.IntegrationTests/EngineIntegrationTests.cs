@@ -11,17 +11,6 @@ using Xunit;
 
 namespace WhatsAppGateway.IntegrationTests;
 
-// Builds and runs the ACTUAL Go engine (docker/engine.Dockerfile), then
-// exercises WhatsMeowEngineClient against it over real HTTP — the one test
-// class in this project that doesn't mock or stub the engine boundary.
-// Everything else (InstanceServiceTests, MessageServiceTests) mocks
-// IWhatsAppEngine; this is what actually proves the HTTP contract between
-// the two processes works, matching Step 16's "use real integration tests
-// where practical for the actual engine." No real WhatsApp account is
-// involved: the container runs with ENGINE_MODE=simulated (see
-// cmd/server/main.go), so the wire contract is tested deterministically and
-// nothing here ever dials WhatsApp. The real whatsmeow manager's own logic
-// is covered by the Go unit tests in internal/engine/real_manager_test.go.
 public class EngineIntegrationTests : IAsyncLifetime
 {
     private IFutureDockerImage _image = default!;
@@ -112,10 +101,6 @@ public class EngineIntegrationTests : IAsyncLifetime
         var sendResult = await _client.SendTextAsync(instanceId, "923009999999@s.whatsapp.net", "hello", default);
 
         sendResult.IsSuccess.Should().BeFalse();
-        // Phase 8, Step 10 — the engine's own 409 ("not connected") is now
-        // surfaced distinctly rather than collapsed into the generic
-        // WhatsAppEngineUnavailable; this instance genuinely exists on the
-        // engine (just created above) but was never connected.
         sendResult.Error!.Code.Should().Be(ErrorCodes.EngineInstanceNotConnected);
     }
 
@@ -125,9 +110,6 @@ public class EngineIntegrationTests : IAsyncLifetime
         var result = await _client.GetStatusAsync(Guid.NewGuid(), default);
 
         result.IsSuccess.Should().BeFalse();
-        // Phase 8, Step 10 — the engine's own 404 is now surfaced distinctly
-        // (this instance was never created on the engine at all, unlike the
-        // "not connected" case above).
         result.Error!.Code.Should().Be(ErrorCodes.EngineSessionNotFound);
     }
 }

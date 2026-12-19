@@ -43,32 +43,12 @@ builder.Host.UseSerilog((context, services, configuration) => configuration
 // ---------- MVC / Controllers ----------
 builder.Services.AddControllers();
 
-// ---------- Validation ----------
-// AddFluentValidationAutoValidation() (registered in Phase 1, before any
-// controller existed) would intercept invalid [FromBody] models before a
-// controller action ever runs, returning ASP.NET's default
-// ValidationProblemDetails shape — a second, competing error format
-// alongside Result<T>/AppError's {success:false,error:{code,message}},
-// even though the status code happens to match. Removed for that reason:
-// every Phase 4 service already injects IValidator<T> and calls it itself,
-// producing a proper AppError.BadRequest(ErrorCodes.ValidationFailed, ...)
-// through the one existing system. AddValidatorsFromAssembly stays — it's
-// what registers IValidator<T> in DI for those services to consume.
 builder.Services.AddValidatorsFromAssembly(typeof(CreateInstanceRequestValidator).Assembly);
 
 // ---------- Options ----------
 builder.Services.Configure<WhatsAppEngineOptions>(
     builder.Configuration.GetSection(WhatsAppEngineOptions.SectionName));
 
-// Phase 7 options. WebhookSecurityOptions' key is deliberately not given a
-// fallback default here — a missing/blank key must fail fast (via
-// AesGcmWebhookSecretProtector's constructor) rather than silently run
-// unencrypted or with a guessable key. Same dual-source pattern as the
-// database connection string above: WebhookSecurity:EncryptionKeyBase64
-// (or its WebhookSecurity__EncryptionKeyBase64 env-var form) first,
-// falling back to the plain WEBHOOK_SECRET_ENCRYPTION_KEY env var some
-// deployments may prefer (matching the existing
-// API_KEY_HASH_SECRET/JWT_SECRET convention in docker-compose.yml).
 var webhookEncryptionKey = builder.Configuration["WebhookSecurity:EncryptionKeyBase64"];
 if (string.IsNullOrWhiteSpace(webhookEncryptionKey))
 {
@@ -80,7 +60,6 @@ builder.Services.Configure<WebhookWorkerOptions>(
     builder.Configuration.GetSection(WebhookWorkerOptions.SectionName));
 builder.Services.Configure<EngineEventWorkerOptions>(
     builder.Configuration.GetSection(EngineEventWorkerOptions.SectionName));
-// Phase 8.
 builder.Services.Configure<MessageWorkerOptions>(
     builder.Configuration.GetSection(MessageWorkerOptions.SectionName));
 
@@ -183,7 +162,6 @@ builder.Services.AddSingleton<EngineEventFailures>();
 builder.Services.AddScoped<IEngineEventTransaction, EngineEventTransaction>();
 builder.Services.AddScoped<IEngineEventProcessor, EngineEventProcessor>();
 
-// ---------- Webhook security & delivery (Phase 7) ----------
 builder.Services.AddSingleton<AesGcmWebhookSecretProtector>();
 builder.Services.AddSingleton<IWebhookSecretProtector>(sp => sp.GetRequiredService<AesGcmWebhookSecretProtector>());
 // Own typed HttpClient, deliberately separate from WhatsMeowEngineClient's —
@@ -196,11 +174,6 @@ builder.Services.AddHttpClient<IWebhookDeliverySender, HttpWebhookDeliverySender
     client.Timeout = TimeSpan.FromSeconds(10);
 }).ConfigurePrimaryHttpMessageHandler(PublicWebhookTransport.Create);
 
-// ---------- Background workers (Phase 7) ----------
-// An explicit off switch (default on) rather than only relying on removing
-// the AddHostedService calls, so an operator — or an integration test
-// factory that wants a hermetic run — can disable them without a code
-// change. See ApiTestFactory/GatewayApiFactory for the test-side use.
 var backgroundWorkersEnabled = builder.Configuration.GetValue("BackgroundWorkers:Enabled", true);
 builder.Services.AddSingleton<WorkerHeartbeat>();
 if (backgroundWorkersEnabled)
@@ -459,13 +432,6 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-// Predicate-filtered so /health's behavior is exactly what it was before
-// Phase 6 (Postgres only) — HealthEndpointTests (Phase 2) asserts this
-// endpoint's aggregate status using a Testcontainers factory that never
-// runs a Go engine, so folding the engine check into the same aggregate
-// would break a currently-passing test for a reason unrelated to what it's
-// actually testing. /health/engine and /health/workers are new and separate
-// for the same reason.
 var nonAggregateHealthChecks = new HashSet<string>
     { "whatsapp-engine", "webhook-delivery-worker", "engine-event-worker", "message-processing-worker" };
 app.MapHealthChecks("/health", new HealthCheckOptions

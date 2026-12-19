@@ -12,10 +12,6 @@ using Xunit;
 
 namespace WhatsAppGateway.UnitTests;
 
-// Phase 7, Step 12 — EngineEventProcessor is what turns engine-reported
-// events into durable state: a persisted Message first, a dispatched
-// webhook event second (never the other way around — see the class's own
-// doc comment on why that order matters).
 public class EngineEventProcessorTests
 {
     private readonly Mock<IWhatsAppEngine> _engine = new();

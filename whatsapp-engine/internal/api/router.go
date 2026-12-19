@@ -1,22 +1,3 @@
-// Package api exposes the internal HTTP surface the C# WhatsAppGateway.Api
-// talks to (WhatsMeowEngineClient, in Infrastructure). This process is
-// never exposed publicly — see docker-compose.yml, where whatsapp-engine
-// has no published host port; the Docker network boundary is the existing
-// security model, not anything in this package.
-//
-// Routes:
-//
-//	POST /internal/instances/{id}/create        (idempotent)
-//	POST /internal/instances/{id}/connect
-//	GET  /internal/instances/{id}/qr
-//	GET  /internal/instances/{id}/status
-//	POST /internal/instances/{id}/send-text
-//	POST /internal/instances/{id}/send-media
-//	POST /internal/instances/{id}/logout
-//	POST /internal/instances/{id}/simulate-scan             (ENGINE_MODE=simulated only)
-//	POST /internal/instances/{id}/simulate-incoming-message (ENGINE_MODE=simulated only)
-//	GET  /internal/events                                   (Phase 7 — see manager.go's Event/PeekEvents)
-//	GET  /internal/health
 package api
 
 import (
@@ -143,9 +124,6 @@ func (h *handler) sendText(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// NEVER log req.Text (message content) or the target JID beyond what's
-	// needed for correlation — matches Phase 6's "no secrets/sensitive
-	// content in logs" requirement, applied here to message bodies too.
 	externalID, err := h.manager.SendText(id, req.ToJid, req.Text)
 	if err != nil {
 		writeEngineError(w, err)
@@ -199,8 +177,6 @@ func (h *handler) simulateScan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "connected"})
 }
 
-// simulateIncomingMessage exists ONLY for exercising the Phase 7 event
-// pipeline in tests — see Manager.SimulateIncomingMessage.
 func (h *handler) simulateIncomingMessage(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	sim, ok := h.manager.(simulator)

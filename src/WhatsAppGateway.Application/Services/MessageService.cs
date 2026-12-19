@@ -23,14 +23,8 @@ public class MessageService : IMessageService
     private readonly IValidator<SendTextRequest> _textValidator;
     private readonly IValidator<SendMediaRequest> _mediaValidator;
     private readonly ILogger<MessageService> _logger;
-    private readonly IWebhookService? _webhookService;
+    private readonly IWebhookService _webhookService;
 
-    // Step 4 — RetryPendingAsync's/ApplySendResultAsync's max-attempts
-    // cutoff (no infinite retries), same defaulted-optional-parameter
-    // pattern as WebhookDeliveryService's maxAttempts: existing 5/6-argument
-    // constructions (MessageServiceTests) keep compiling unchanged.
-    // Program.cs's factory registration supplies the real value from
-    // MessageWorkerOptions.
     private readonly int _maxAttempts;
 
     // webhookService is optional/defaulted for the same reason as
@@ -45,8 +39,8 @@ public class MessageService : IMessageService
         IValidator<SendTextRequest> textValidator,
         IValidator<SendMediaRequest> mediaValidator,
         ILogger<MessageService> logger,
-        IWebhookService? webhookService = null,
-        int maxAttempts = 5)
+        IWebhookService webhookService,
+        int maxAttempts)
     {
         _messages = messages;
         _instances = instances;
@@ -58,25 +52,6 @@ public class MessageService : IMessageService
         _maxAttempts = maxAttempts;
     }
 
-    // Persists the message as Pending, then actually calls IWhatsAppEngine
-    // (Phase 6) — the message is only marked Sent once the engine confirms
-    // it, matching Step 7's rule exactly. On engine failure the record
-    // still exists (Status=Failed or Queued, ErrorMessage set) rather than
-    // vanishing or leaving the caller with no record of the attempt; the
-    // HTTP layer still returns 201, since the *record* was created
-    // successfully even when the send itself failed — Status is what
-    // tells the real story.
-    //
-    // The first attempt stays synchronous (Phase 8, Step 3 — "do not
-    // automatically rewrite everything"; the existing send-and-respond
-    // behavior is preserved exactly for the success and permanent-failure
-    // cases). Only a *transient* engine failure schedules a retry
-    // (Status=Queued) for MessageProcessingWorker to pick up later — see
-    // ApplySendResultAsync.
-    //
-    // Look up replays before checking connectivity so callers can retrieve a
-    // prior result when the instance is offline. The repository also checks
-    // inside the quota transaction to handle concurrent submissions.
     public async Task<Result<SendMessageResponse>> SendTextAsync(
         Guid userId, Guid instanceId, SendTextRequest request, CancellationToken ct)
     {
@@ -256,13 +231,6 @@ public class MessageService : IMessageService
         // phone finished pairing after the dashboard was closed.
         if (instance is null || (message.AttemptCount > 0 && instance.Status != InstanceStatus.Connected))
         {
-            // The instance's connectivity may have changed since the
-            // original attempt (Step 7) — re-verified here rather than
-            // assumed still true. Not an IWhatsAppEngine call, but treated
-            // through the exact same terminal/retry state machine
-            // (ApplySendResultAsync) via a synthesized, explicitly
-            // non-transient AppError, so the lease-clearing and status
-            // transition logic isn't duplicated.
             var reason = instance is null
                 ? "Instance no longer exists."
                 : $"Instance is not connected (status: {instance.Status}).";
@@ -297,14 +265,6 @@ public class MessageService : IMessageService
         return existing is null ? null : new SendMessageResponse(true, existing.Id, existing.Status.ToString());
     }
 
-    // Step 4/6 — the single place that decides a message's outcome after
-    // an actual engine send attempt (whether that attempt happened inside
-    // the original synchronous request, or later inside RetryPendingAsync)
-    // and always clears the worker's processing lease (LockedAt/LockedBy),
-    // mirroring WebhookDeliveryService.RecordAttemptResultAsync's identical
-    // rule: whatever the outcome, a claim must never be left locked
-    // (Step 6's recovery requirement) — clearing it here, unconditionally,
-    // is what guarantees that regardless of which branch below runs.
     private async Task ApplySendResultAsync(Guid userId, Message message, Result<EngineSendResult> sendResult, CancellationToken ct)
     {
         message.LockedAt = null;
@@ -323,15 +283,6 @@ public class MessageService : IMessageService
             message.AttemptCount++;
             message.ErrorMessage = sendResult.Error!.Message;
 
-            // Step 4/10 — only WhatsAppEngineUnavailable is transient/worth
-            // retrying (see WhatsMeowEngineClient's error mapping);
-            // EngineSessionNotFound/EngineInstanceNotConnected/
-            // EngineRequestRejected/InstanceNotConnected (this service's own
-            // pre-send check, reused by RetryPendingAsync) all mean
-            // resending the identical request won't produce a different
-            // outcome — "do NOT blindly retry: invalid recipient, invalid
-            // request, permanent validation errors, explicitly rejected
-            // messages."
             var isTransient = sendResult.Error!.Code == ErrorCodes.WhatsAppEngineUnavailable;
 
             if (isTransient && message.AttemptCount < _maxAttempts)
@@ -341,9 +292,6 @@ public class MessageService : IMessageService
             }
             else
             {
-                // Terminal — either a permanent failure (no point retrying
-                // at all) or a transient one that has exhausted
-                // _maxAttempts (Step 4 — "avoid infinite retry loops").
                 message.Status = MessageStatus.Failed;
                 message.NextAttemptAt = null;
             }
@@ -351,19 +299,11 @@ public class MessageService : IMessageService
 
         await _messages.UpdateAsync(userId, message, ct);
 
-        // Step 10 — "outgoing message status" is one of the listed event
-        // categories; message.sent is the one this synchronous engine can
-        // actually produce today (a real send acknowledgement). Not
-        // dispatched on failure/retry-scheduling: there's no
-        // "message.failed"/"message.queued" in
-        // RegisterWebhookRequestValidator's event whitelist, and inventing
-        // one wasn't asked for — instance.error already covers engine-level
-        // failures a subscriber would want to know about.
         if (sendResult.IsSuccess)
         {
             try
             {
-                await (_webhookService?.DispatchEventAsync(
+                await _webhookService.DispatchEventAsync(
                     userId,
                     "message.sent",
                     message.InstanceId.ToString(),
@@ -376,7 +316,7 @@ public class MessageService : IMessageService
                         externalMessageId = message.ExternalMessageId,
                         sentAt = message.SentAt
                     },
-                    ct) ?? Task.CompletedTask);
+                    ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

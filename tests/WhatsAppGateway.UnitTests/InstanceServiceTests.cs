@@ -20,7 +20,7 @@ public class InstanceServiceTests
 
     public InstanceServiceTests()
     {
-        _service = new InstanceService(_repository.Object, _engine.Object, new CreateInstanceRequestValidator());
+        _service = new InstanceService(_repository.Object, _engine.Object, new CreateInstanceRequestValidator(), Mock.Of<IWebhookService>());
     }
 
     [Fact]
@@ -176,7 +176,6 @@ public class InstanceServiceTests
         result.Value!.Status.Should().Be(nameof(InstanceStatus.Connected));
     }
 
-    // --- Phase 8, Step 7: stale-state recovery ---
 
     [Fact]
     public async Task GetStatusAsync_corrects_a_stale_Connected_status_when_the_engine_confirms_the_session_is_gone()
@@ -198,11 +197,6 @@ public class InstanceServiceTests
     [Fact]
     public async Task GetStatusAsync_a_merely_transient_engine_failure_does_not_trigger_the_same_correction()
     {
-        // Distinguishes the new Step 7 behavior from the pre-existing
-        // fall-back-to-DB test above: only a *confirmed* EngineSessionNotFound
-        // corrects the DB — a plain WhatsAppEngineUnavailable (timeout,
-        // connection refused, 5xx) must not, since that's not evidence the
-        // session is actually gone.
         var instance = new Instance { Name = "bimbo", Status = InstanceStatus.Connected };
         _repository.Setup(r => r.GetByIdAsync(Guid.Empty, instance.Id, It.IsAny<CancellationToken>())).ReturnsAsync(instance);
         _engine.Setup(e => e.GetStatusAsync(instance.Id, It.IsAny<CancellationToken>()))

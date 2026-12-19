@@ -7,12 +7,6 @@ using WhatsAppGateway.Infrastructure.Configuration;
 
 namespace WhatsAppGateway.Infrastructure.BackgroundServices;
 
-// Phase 7, Steps 3/10-12 — polls the (simulated) WhatsApp engine for
-// pending events and hands them to IEngineEventProcessor, which persists
-// them and fans out webhook deliveries. Pull-based on a timer, matching
-// IWhatsAppEngine.GetPendingEventsAsync's own pull-on-read design (see that
-// interface's doc comment) — this worker is what actually does the
-// polling; the interface itself stays agnostic of how often that happens.
 public class EngineEventPollingWorker : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
@@ -56,8 +50,6 @@ public class EngineEventPollingWorker : BackgroundService
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // One bad poll must not kill this worker permanently
-                    // (Step 3) — same rule as WebhookDeliveryWorker.
                     _logger.LogError(ex, "Engine event polling worker poll failed");
                 }
             } while (await timer.WaitForNextTickAsync(stoppingToken));

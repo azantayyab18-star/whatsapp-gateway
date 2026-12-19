@@ -17,7 +17,6 @@ public class SendTextRequestValidator : AbstractValidator<SendTextRequest>
             .NotEmpty()
             .MaximumLength(4096);
 
-        // Phase 8, Step 2 — matches MessageConfiguration's column length.
         RuleFor(x => x.ClientMessageId).MaximumLength(255);
     }
 }

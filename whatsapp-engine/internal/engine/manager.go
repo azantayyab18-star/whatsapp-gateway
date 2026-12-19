@@ -1,19 +1,3 @@
-// Package engine holds per-instance WhatsApp session state.
-//
-// IMPORTANT — READ BEFORE ASSUMING THIS TALKS TO REAL WHATSAPP:
-// This is an in-memory SIMULATED session manager, not a whatsmeow-backed
-// one. It does not connect to WhatsApp's servers, does not generate a real
-// scannable QR code, and does not send real messages. It exists so the
-// full gateway pipeline (API -> Application service -> IWhatsAppEngine ->
-// this engine -> back) can be built, wired, and tested end-to-end without
-// requiring a real WhatsApp account or phone — which Phase 6 explicitly
-// asks for ("Do NOT require a real production WhatsApp number to run the
-// automated test suite").
-//
-// The real, whatsmeow-backed implementation is RealManager
-// (real_manager.go); cmd/server/main.go chooses between the two with
-// ENGINE_MODE. This simulated Manager is what ENGINE_MODE=simulated serves,
-// e.g. for EngineIntegrationTests.
 package engine
 
 import (
@@ -53,12 +37,6 @@ type instanceState struct {
 	PhoneNumber string
 }
 
-// Event is one thing the engine has produced for the .NET gateway to react
-// to. Phase 7 — see docs/README.md in this package for why this exists
-// and what it does (and does not) simulate. Payload is left as raw JSON:
-// different event Types have different payload shapes, and this package
-// has no need to parse them back out — .NET's EngineEventProcessor is
-// what interprets Payload, keyed on Type.
 type Event struct {
 	ID         string          `json:"id"`
 	InstanceID string          `json:"instanceId"`
@@ -210,13 +188,6 @@ func (m *Manager) SimulateScan(id string, phoneNumber string) error {
 	return nil
 }
 
-// SimulateIncomingMessage exists ONLY because this engine is simulated —
-// there is no real WhatsApp network delivering an inbound message to
-// react to. It exists purely to exercise the Phase 7 event pipeline
-// (.NET's EngineEventProcessor / GetPendingEventsAsync) end-to-end in
-// tests. In a real whatsmeow engine this method would not exist; a
-// "message.received" event would instead be pushed here when whatsmeow's
-// own event handler observes a real inbound message.
 func (m *Manager) SimulateIncomingMessage(id, fromJID, text string) error {
 	m.mu.Lock()
 	state, ok := m.instances[id]
@@ -251,10 +222,6 @@ func (m *Manager) GetStatus(id string) (status string, phoneNumber string, err e
 	return state.Status, state.PhoneNumber, nil
 }
 
-// SendText only succeeds when Connected — matching Phase 6's Step 5
-// instruction not to report success the engine hasn't actually confirmed.
-// The returned message ID is a simulated placeholder, not a real WhatsApp
-// message ID.
 func (m *Manager) SendText(id, toJID, text string) (externalMessageID string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

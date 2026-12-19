@@ -10,13 +10,6 @@ using WhatsAppGateway.Infrastructure.Configuration;
 
 namespace WhatsAppGateway.Infrastructure.BackgroundServices;
 
-// Phase 7, Steps 3-6 — the durable webhook delivery/retry worker. A hosted
-// service owned by the ASP.NET Core host (registered via AddHostedService
-// in Program.cs), not a fire-and-forget Task started from a request
-// handler (Step 19's explicit rule) — the host starts it after building,
-// and gives it a real shutdown signal via the CancellationToken passed to
-// ExecuteAsync, which PeriodicTimer honors immediately rather than
-// finishing a full poll interval first.
 public class WebhookDeliveryWorker : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
@@ -35,9 +28,6 @@ public class WebhookDeliveryWorker : BackgroundService
         _options = options.Value;
         _heartbeat = heartbeat;
         _logger = logger;
-        // Host name + process id — enough to tell claims apart across
-        // worker instances/restarts in logs and in WebhookDelivery.LockedBy;
-        // never parsed back, purely for observability (Step 14).
         _workerId = $"{Environment.MachineName}:{Environment.ProcessId}";
     }
 
@@ -59,8 +49,6 @@ public class WebhookDeliveryWorker : BackgroundService
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // A single bad poll/job must not kill the worker
-                    // permanently (Step 3) — log and try again next tick.
                     _logger.LogError(ex, "Webhook delivery worker {WorkerId} poll failed", _workerId);
                 }
             } while (await timer.WaitForNextTickAsync(stoppingToken));
@@ -84,8 +72,6 @@ public class WebhookDeliveryWorker : BackgroundService
         using var scope = _scopeFactory.CreateScope();
         var deliveries = scope.ServiceProvider.GetRequiredService<IWebhookDeliveryRepository>();
 
-        // Claim: one short, atomic transaction (FOR UPDATE SKIP LOCKED),
-        // no HTTP work inside it (Step 4/5).
         var claimed = await deliveries.ClaimDueAsync(
             DateTime.UtcNow, _options.BatchSize, _workerId, TimeSpan.FromSeconds(_options.LockLeaseSeconds), ct);
 
@@ -147,8 +133,6 @@ public class WebhookDeliveryWorker : BackgroundService
             }
             catch (Exception ex)
             {
-                // Never log the ciphertext or any derived key material —
-                // only that decryption failed (Step 14/20).
                 _logger.LogError(ex,
                     "Could not decrypt secret for webhook {WebhookId} — cannot sign delivery {DeliveryId}",
                     webhook.Id, delivery.Id);
@@ -186,11 +170,6 @@ public class WebhookDeliveryWorker : BackgroundService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Anything unexpected (not an HTTP-classified failure) — record
-            // it as transient so it gets a normal backoff retry, and either
-            // way this clears the claim (RecordAttemptResultAsync always
-            // clears LockedAt/LockedBy) rather than leaving it locked
-            // (Step 13).
             _logger.LogError(ex, "Unexpected error processing webhook delivery {DeliveryId}", delivery.Id);
             await deliveryService.RecordAttemptResultAsync(
                 delivery.UserId, delivery.Id,

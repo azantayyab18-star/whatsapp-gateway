@@ -1,6 +1,5 @@
 namespace WhatsAppGateway.Infrastructure.Configuration;
 
-// Phase 7 — configurable knobs for EngineEventPollingWorker.
 public class EngineEventWorkerOptions
 {
     public const string SectionName = "EngineEventWorker";

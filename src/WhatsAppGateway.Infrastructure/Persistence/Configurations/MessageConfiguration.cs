@@ -32,11 +32,8 @@ public class MessageConfiguration : IEntityTypeConfiguration<Message>
         builder.Property(m => m.ExternalMessageId).HasMaxLength(255);
         builder.Property(m => m.ErrorMessage).HasMaxLength(2000);
 
-        // Phase 8, Step 2 — client-supplied idempotency key.
         builder.Property(m => m.ClientMessageId).HasMaxLength(255);
 
-        // Phase 8, Step 6 — claiming lease, same shape as
-        // WebhookDeliveryConfiguration's LockedAt/LockedBy.
         builder.Property(m => m.LockedAt).HasColumnType("timestamp with time zone");
         builder.Property(m => m.LockedBy).HasMaxLength(200);
         builder.Property(m => m.NextAttemptAt).HasColumnType("timestamp with time zone");
@@ -63,22 +60,10 @@ public class MessageConfiguration : IEntityTypeConfiguration<Message>
         builder.HasIndex(m => m.ExternalMessageId)
             .HasFilter("\"ExternalMessageId\" IS NOT NULL");
 
-        // Phase 8, Step 2 — enforces idempotency at the database, not just
-        // in application code (a unique constraint is what actually
-        // protects against two concurrent requests racing each other; see
-        // Message.ClientMessageId's doc comment). Scoped per-instance
-        // (not globally unique) since two different instances legitimately
-        // might use overlapping client-generated keys. Filtered because
-        // most messages have no client key at all (backward compatible —
-        // see Step 18) and NULL must never collide with NULL.
         builder.HasIndex(m => new { m.InstanceId, m.ClientMessageId })
             .IsUnique()
             .HasFilter("\"ClientMessageId\" IS NOT NULL");
 
-        // Phase 8, Step 6 — the message-processing worker's claim query
-        // (MessageProcessingWorker/MessageRepository.ClaimDueForRetryAsync):
-        // "Queued, due, not currently locked" — same shape as
-        // WebhookDeliveryConfiguration's composite claim index.
         builder.HasIndex(m => new { m.Status, m.NextAttemptAt, m.LockedAt });
 
         builder.HasOne(m => m.Instance)

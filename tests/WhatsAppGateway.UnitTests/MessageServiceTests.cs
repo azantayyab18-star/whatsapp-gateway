@@ -27,7 +27,7 @@ public class MessageServiceTests
 
         _service = new MessageService(
             _messages.Object, _instances.Object, _engine.Object,
-            new SendTextRequestValidator(), new SendMediaRequestValidator(), NullLogger<MessageService>.Instance);
+            new SendTextRequestValidator(), new SendMediaRequestValidator(), NullLogger<MessageService>.Instance, Mock.Of<IWebhookService>(), maxAttempts: 5);
     }
 
     private void SetConnectedInstance(Guid instanceId) =>
@@ -72,7 +72,7 @@ public class MessageServiceTests
             .ThrowsAsync(new InvalidOperationException("could not queue webhook"));
         var service = new MessageService(_messages.Object, _instances.Object, _engine.Object,
             new SendTextRequestValidator(), new SendMediaRequestValidator(), NullLogger<MessageService>.Instance,
-            webhooks.Object);
+            webhooks.Object, maxAttempts: 5);
 
         var result = await service.SendTextAsync(Guid.Empty, id, new SendTextRequest("923001234567", "hello"), default);
 
@@ -107,7 +107,6 @@ public class MessageServiceTests
         Assert.Null(saved.NextAttemptAt);
     }
 
-    // --- Phase 8, Step 4: retry classification ---
 
     [Fact]
     public async Task SendTextAsync_a_transient_engine_failure_schedules_a_retry_instead_of_failing_immediately()
@@ -164,11 +163,9 @@ public class MessageServiceTests
         _engine.Setup(e => e.SendTextAsync(instanceId, "923001234567", "hello", It.IsAny<CancellationToken>()))
             .ReturnsAsync(AppError.ServiceUnavailable(ErrorCodes.WhatsAppEngineUnavailable, "engine down"));
 
-        // maxAttempts: 1 — the very first attempt already exhausts the
-        // budget (Step 4 — no infinite retries).
         var service = new MessageService(
             _messages.Object, _instances.Object, _engine.Object,
-            new SendTextRequestValidator(), new SendMediaRequestValidator(), NullLogger<MessageService>.Instance, maxAttempts: 1);
+            new SendTextRequestValidator(), new SendMediaRequestValidator(), NullLogger<MessageService>.Instance, Mock.Of<IWebhookService>(), maxAttempts: 1);
 
         var result = await service.SendTextAsync(Guid.Empty, instanceId, new SendTextRequest("923001234567", "hello"), default);
 
@@ -178,7 +175,6 @@ public class MessageServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    // --- Phase 8, Step 2: idempotency ---
 
     [Fact]
     public async Task SendTextAsync_a_retry_with_the_same_ClientMessageId_returns_the_existing_message_without_sending_again()
@@ -252,9 +248,6 @@ public class MessageServiceTests
     [Fact]
     public async Task SendTextAsync_without_a_ClientMessageId_behaves_exactly_as_before_every_call_sends()
     {
-        // Backward compatibility (Step 18) — omitting ClientMessageId keeps
-        // existing callers' behavior completely unchanged: no idempotency
-        // lookup, always a fresh send.
         var instanceId = Guid.NewGuid();
         SetConnectedInstance(instanceId);
         _engine.Setup(e => e.SendTextAsync(instanceId, "923001234567", "hello", It.IsAny<CancellationToken>()))
@@ -331,7 +324,6 @@ public class MessageServiceTests
         result.Value.Should().ContainSingle(m => m.Body == "hi");
     }
 
-    // --- Phase 8, Step 3/4/7: RetryPendingAsync (called by MessageProcessingWorker) ---
 
     [Fact]
     public async Task RetryPendingAsync_sends_a_claimed_message_and_marks_it_Sent_on_success()

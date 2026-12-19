@@ -29,11 +29,6 @@ public class WebhookDeliveryConfiguration : IEntityTypeConfiguration<WebhookDeli
         builder.Property(d => d.NextAttemptAt).HasColumnType("timestamp with time zone");
         builder.Property(d => d.DeliveredAt).HasColumnType("timestamp with time zone");
 
-        // Phase 7 claiming lease — see the entity's doc comment. LockedBy
-        // holds a worker-instance identifier (host name + process id by
-        // default), useful for observability ("who's holding this?"), not
-        // parsed/relied upon for correctness — the lease *timestamp* is
-        // what claiming logic actually reasons about.
         builder.Property(d => d.LockedAt).HasColumnType("timestamp with time zone");
         builder.Property(d => d.LockedBy).HasMaxLength(200);
 
@@ -44,9 +39,6 @@ public class WebhookDeliveryConfiguration : IEntityTypeConfiguration<WebhookDeli
         // inventing a Status field the model doesn't have.
         builder.HasIndex(d => new { d.Success, d.NextAttemptAt });
 
-        // Phase 7 — the claiming query additionally filters on LockedAt
-        // (NULL or stale); indexed alongside the pair above so the claim
-        // CTE (ClaimDueAsync) stays an index scan under concurrent workers.
         builder.HasIndex(d => new { d.Success, d.NextAttemptAt, d.LockedAt });
 
         builder.HasOne(d => d.Webhook)

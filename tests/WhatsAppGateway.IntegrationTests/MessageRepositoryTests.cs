@@ -141,15 +141,6 @@ public class MessageRepositoryTests : IAsyncLifetime
 
         var queued = await _repository.GetByStatusAsync(Guid.Empty, MessageStatus.Queued, 100, default);
 
-        // Filtered to just the two messages this test created before
-        // asserting exact order — this file's tests all run against one
-        // shared, uncleaned database (see DisposeAsync), and
-        // GetByStatusAsync deliberately has no instance scoping (it's a
-        // system-wide worker query, by design), so Queued rows from other
-        // tests in this class (e.g. the Phase 8 ClaimDueForRetryAsync
-        // tests below) are legitimately present here too. The ordering
-        // guarantee itself is still fully verified for this test's own
-        // messages.
         queued.Where(m => m.Id == first.Id || m.Id == second.Id)
             .Select(m => m.Id).Should().Equal(first.Id, second.Id); // oldest first
     }
@@ -193,7 +184,6 @@ public class MessageRepositoryTests : IAsyncLifetime
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
-    // --- Phase 8, Step 2: idempotency (database-level uniqueness) ---
 
     [Fact]
     public async Task GetByClientMessageIdAsync_finds_the_matching_message_for_this_instance()
@@ -285,13 +275,6 @@ public class MessageRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task TryAddAsync_two_genuinely_concurrent_requests_with_the_same_key_only_one_wins()
     {
-        // Two separate DbContext/repository instances — mimicking two
-        // separate concurrent HTTP requests, each with their own scoped
-        // DbContext, not two calls sharing one (which EF's change tracker
-        // doesn't support concurrently at all, and wouldn't prove
-        // anything about a real race). This is the "concurrent duplicate
-        // requests must also be safe" requirement (Step 2/13) exercised
-        // against the real database, not simulated in-process.
         var key = $"order-race-{Guid.NewGuid():N}";
         var options = new DbContextOptionsBuilder<GatewayDbContext>()
             .UseNpgsql(_fixture.Container.GetConnectionString())
@@ -316,7 +299,6 @@ public class MessageRepositoryTests : IAsyncLifetime
         countInDb.Should().Be(1);
     }
 
-    // --- Phase 8, Step 3/4/6: safe concurrent claiming for retry ---
 
     [Fact]
     public async Task ClaimDueForRetryAsync_returns_only_Queued_messages_that_are_due()
@@ -403,9 +385,6 @@ public class MessageRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task ClaimDueForRetryAsync_a_stale_lease_becomes_claimable_again()
     {
-        // Simulates a worker that claimed this message and then crashed
-        // before recording an outcome (Step 6/7's recovery path) — no
-        // separate "unstick" operation exists; the lease simply expires.
         var stuck = NewMessage(MessageStatus.Queued);
         stuck.NextAttemptAt = DateTime.UtcNow.AddMinutes(-10);
         stuck.LockedAt = DateTime.UtcNow.AddMinutes(-5);

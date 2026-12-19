@@ -37,12 +37,6 @@ public class GatewayApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private const string ConnectionStringEnvVar = "ConnectionStrings__Default";
 
-    // Phase 7 — this factory only exercises the health-check startup path;
-    // the background workers would otherwise start polling a Postgres
-    // container this factory doesn't run any webhook/message fixtures
-    // against, adding pointless log noise (and, if ever pointed at a real
-    // connection string with no schema, repeated harmless-but-noisy
-    // exceptions from CTEs run against nonexistent tables).
     private const string BackgroundWorkersEnabledEnvVar = "BackgroundWorkers__Enabled";
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:16-alpine")

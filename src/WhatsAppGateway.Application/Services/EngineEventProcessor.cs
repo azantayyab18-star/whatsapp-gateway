@@ -8,13 +8,6 @@ using WhatsAppGateway.Domain.Enums;
 
 namespace WhatsAppGateway.Application.Services;
 
-// Phase 7, Step 12 — persist first, dispatch webhooks second. An offline or
-// slow webhook subscriber must never cost an incoming message: this class
-// always creates the Message row before calling
-// IWebhookService.DispatchEventAsync, and DispatchEventAsync itself only
-// ever writes durable WebhookDelivery rows — the actual HTTP delivery (and
-// its retries) is the background worker's job, entirely decoupled from
-// this method returning.
 public class EngineEventProcessor : IEngineEventProcessor
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -50,9 +43,6 @@ public class EngineEventProcessor : IEngineEventProcessor
         var pending = await _engine.GetPendingEventsAsync(take, ct);
         if (!pending.IsSuccess)
         {
-            // Engine unreachable/misbehaving this poll — WhatsMeowEngineClient
-            // already logged the underlying failure with appropriate detail;
-            // the worker just tries again next interval (Step 13 recovery).
             return 0;
         }
 
@@ -113,12 +103,6 @@ public class EngineEventProcessor : IEngineEventProcessor
                 await HandleIncomingMessageAsync(instance, evt, ct);
                 break;
             default:
-                // Only message.received is implemented this phase (Step 10
-                // asks for the abstraction, not every category up front —
-                // "do not invent large amounts of unused functionality").
-                // Future event types (instance.connected, message
-                // acknowledgements, ...) can be added here without any
-                // interface change.
                 _logger.LogInformation(
                     "Ignoring unsupported engine event type {EventType} ({EventId})", evt.Type, evt.Id);
                 break;
@@ -144,11 +128,6 @@ public class EngineEventProcessor : IEngineEventProcessor
             return;
         }
 
-        // Idempotency (Step 9/12): the engine-assigned message id is the
-        // natural dedup key for an inbound message. If GetPendingEventsAsync
-        // is ever called twice for the same underlying event (e.g. a
-        // process restart between dequeue and persist), this stops it
-        // becoming two Message rows and two webhook fan-outs.
         var existing = await _messages.GetByExternalMessageIdAsync(instance.UserId, instance.Id, payload.MessageId, ct);
         if (existing is not null)
         {
