@@ -51,6 +51,7 @@ func parseJID(raw string) (types.JID, error) {
 	return jid, nil
 }
 
+// Keep this policy aligned with src/WhatsAppGateway.Application/Common/SsrfGuard.cs.
 // disallowedPrefixes are non-public ranges netip.Addr's own predicates
 // don't already cover (loopback/private/link-local/multicast/unspecified
 // are checked separately in isPublicAddr).
@@ -65,7 +66,11 @@ var disallowedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("240.0.0.0/4"),
 	netip.MustParsePrefix("64:ff9b::/96"), // NAT64 can address IPv4 internals
 	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("fec0::/10"),
 }
+
+var compatibleIPv4 = netip.MustParsePrefix("::/96")
+var sixToFour = netip.MustParsePrefix("2002::/16")
 
 func isPublicAddr(addr netip.Addr) bool {
 	addr = addr.Unmap()
@@ -73,6 +78,14 @@ func isPublicAddr(addr netip.Addr) bool {
 		addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsInterfaceLocalMulticast() ||
 		addr.IsMulticast() {
 		return false
+	}
+	if compatibleIPv4.Contains(addr) {
+		b := addr.As16()
+		return isPublicAddr(netip.AddrFrom4([4]byte(b[12:16])))
+	}
+	if sixToFour.Contains(addr) {
+		b := addr.As16()
+		return isPublicAddr(netip.AddrFrom4([4]byte(b[2:6])))
 	}
 	for _, prefix := range disallowedPrefixes {
 		if prefix.Contains(addr) {
