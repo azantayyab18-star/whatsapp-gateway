@@ -44,8 +44,14 @@ public class InstanceConfiguration : IEntityTypeConfiguration<Instance>
         builder.Property(i => i.LastConnectedAt).HasColumnType("timestamp with time zone");
         builder.Property(i => i.LastDisconnectedAt).HasColumnType("timestamp with time zone");
 
-        // Preserves Phase 1's existing unique constraint on instance name.
-        builder.HasIndex(i => i.Name).IsUnique();
+        builder.HasIndex(i => i.UserId);
+        // Names are unique within a tenant, not across unrelated users.
+        builder.HasIndex(i => new { i.UserId, i.Name }).IsUnique();
+
+        builder.HasOne(i => i.User)
+            .WithMany()
+            .HasForeignKey(i => i.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         // The Instance -> Message relationship is configured from the
         // dependent side, in MessageConfiguration (HasForeignKey lives

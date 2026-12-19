@@ -52,7 +52,7 @@ public class ApiKeyRepositoryTests : IAsyncLifetime
     {
         var prefix = $"pfx_{Guid.NewGuid():N}"[..20];
         var key = NewApiKey(prefix);
-        await _repository.AddAsync(key, default);
+        await _repository.AddAsync(Guid.Empty, key, default);
 
         var candidates = await _repository.GetActiveByPrefixAsync(prefix, default);
 
@@ -65,7 +65,7 @@ public class ApiKeyRepositoryTests : IAsyncLifetime
     {
         var prefix = $"pfx_{Guid.NewGuid():N}"[..20];
         var key = NewApiKey(prefix, revokedAt: DateTime.UtcNow);
-        await _repository.AddAsync(key, default);
+        await _repository.AddAsync(Guid.Empty, key, default);
 
         var candidates = await _repository.GetActiveByPrefixAsync(prefix, default);
 
@@ -77,7 +77,7 @@ public class ApiKeyRepositoryTests : IAsyncLifetime
     {
         var prefix = $"pfx_{Guid.NewGuid():N}"[..20];
         var key = NewApiKey(prefix, expiresAt: DateTime.UtcNow.AddDays(-1));
-        await _repository.AddAsync(key, default);
+        await _repository.AddAsync(Guid.Empty, key, default);
 
         var candidates = await _repository.GetActiveByPrefixAsync(prefix, default);
 
@@ -89,12 +89,12 @@ public class ApiKeyRepositoryTests : IAsyncLifetime
     {
         var prefix = $"pfx_{Guid.NewGuid():N}"[..20];
         var key = NewApiKey(prefix);
-        await _repository.AddAsync(key, default);
+        await _repository.AddAsync(Guid.Empty, key, default);
 
-        var firstRevoke = await _repository.RevokeAsync(key.Id, default);
+        var firstRevoke = await _repository.RevokeAsync(Guid.Empty, key.Id, default);
         firstRevoke.Should().BeTrue();
 
-        var secondRevoke = await _repository.RevokeAsync(key.Id, default);
+        var secondRevoke = await _repository.RevokeAsync(Guid.Empty, key.Id, default);
         secondRevoke.Should().BeFalse(); // already revoked — no-op
 
         (await _repository.GetActiveByPrefixAsync(prefix, default)).Should().BeEmpty();

@@ -4,9 +4,6 @@ namespace WhatsAppGateway.Application.Repositories;
 
 public interface IAuditLogRepository
 {
-    Task AddAsync(AuditLog entry, CancellationToken ct);
-
-    // Most-recent-first, bounded by take — matches the existing CreatedAt
-    // index. Never loads the whole table.
-    Task<IReadOnlyList<AuditLog>> GetRecentAsync(int take, CancellationToken ct);
+    Task AddAsync(Guid userId, AuditLog entry, CancellationToken ct);
+    Task<IReadOnlyList<AuditLog>> GetRecentAsync(Guid userId, int take, CancellationToken ct);
 }

@@ -7,6 +7,8 @@ public class GatewayDbContext : DbContext
 {
     public GatewayDbContext(DbContextOptions<GatewayDbContext> options) : base(options) { }
 
+    public DbSet<User> Users => Set<User>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<Instance> Instances => Set<Instance>();
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<Webhook> Webhooks => Set<Webhook>();

@@ -62,7 +62,7 @@ public class MessageProcessingWorkerTests
 
         await RunOnePollAsync(worker);
 
-        messageService.Verify(s => s.RetryPendingAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        messageService.Verify(s => s.RetryPendingAsync(Guid.Empty, It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -74,13 +74,14 @@ public class MessageProcessingWorkerTests
         var second = new Message { RemoteJid = "b", MessageType = MessageType.Text, Status = MessageStatus.Queued };
         messages.SetupSequence(m => m.ClaimDueForRetryAsync(
                 It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<Message> { first, second })
+            .ReturnsAsync(new List<Message> { first })
+            .ReturnsAsync(new List<Message> { second })
             .ReturnsAsync(new List<Message>());
 
         await RunOnePollAsync(worker);
 
-        messageService.Verify(s => s.RetryPendingAsync(first.Id, It.IsAny<CancellationToken>()), Times.Once);
-        messageService.Verify(s => s.RetryPendingAsync(second.Id, It.IsAny<CancellationToken>()), Times.Once);
+        messageService.Verify(s => s.RetryPendingAsync(Guid.Empty, first.Id, It.IsAny<CancellationToken>()), Times.Once);
+        messageService.Verify(s => s.RetryPendingAsync(Guid.Empty, second.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -92,9 +93,10 @@ public class MessageProcessingWorkerTests
         var good = new Message { RemoteJid = "b", MessageType = MessageType.Text, Status = MessageStatus.Queued };
         messages.SetupSequence(m => m.ClaimDueForRetryAsync(
                 It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<Message> { bad, good })
+            .ReturnsAsync(new List<Message> { bad })
+            .ReturnsAsync(new List<Message> { good })
             .ReturnsAsync(new List<Message>());
-        messageService.Setup(s => s.RetryPendingAsync(bad.Id, It.IsAny<CancellationToken>()))
+        messageService.Setup(s => s.RetryPendingAsync(Guid.Empty, bad.Id, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("boom"));
 
         // Must not throw out of ExecuteAsync/StartAsync (Step 3 — one bad
@@ -103,6 +105,6 @@ public class MessageProcessingWorkerTests
         var act = async () => await RunOnePollAsync(worker);
         await act.Should().NotThrowAsync();
 
-        messageService.Verify(s => s.RetryPendingAsync(good.Id, It.IsAny<CancellationToken>()), Times.Once);
+        messageService.Verify(s => s.RetryPendingAsync(Guid.Empty, good.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 }

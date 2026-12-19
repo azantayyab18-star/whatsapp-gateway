@@ -5,6 +5,8 @@ namespace WhatsAppGateway.Domain.Entities;
 public class Instance
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public User? User { get; set; }
     public string Name { get; set; } = default!;
     public string? PhoneNumber { get; set; }
     public InstanceStatus Status { get; set; } = InstanceStatus.Created;

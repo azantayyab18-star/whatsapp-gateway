@@ -36,9 +36,9 @@ public class AuditLogRepositoryTests : IAsyncLifetime
     {
         var entry = new AuditLog { Action = "instance.created", Actor = "api-key:test" };
 
-        await _repository.AddAsync(entry, default);
+        await _repository.AddAsync(Guid.Empty, entry, default);
 
-        var recent = await _repository.GetRecentAsync(10, default);
+        var recent = await _repository.GetRecentAsync(Guid.Empty, 10, default);
         recent.Should().Contain(a => a.Id == entry.Id);
     }
 
@@ -47,10 +47,10 @@ public class AuditLogRepositoryTests : IAsyncLifetime
     {
         var older = new AuditLog { Action = "instance.created", CreatedAt = DateTime.UtcNow.AddMinutes(-10) };
         var newer = new AuditLog { Action = "instance.deleted", CreatedAt = DateTime.UtcNow };
-        await _repository.AddAsync(older, default);
-        await _repository.AddAsync(newer, default);
+        await _repository.AddAsync(Guid.Empty, older, default);
+        await _repository.AddAsync(Guid.Empty, newer, default);
 
-        var recent = await _repository.GetRecentAsync(2, default);
+        var recent = await _repository.GetRecentAsync(Guid.Empty, 2, default);
 
         recent.Select(a => a.Id).Should().Equal(newer.Id, older.Id);
     }
@@ -60,10 +60,10 @@ public class AuditLogRepositoryTests : IAsyncLifetime
     {
         for (var i = 0; i < 5; i++)
         {
-            await _repository.AddAsync(new AuditLog { Action = $"action-{i}" }, default);
+            await _repository.AddAsync(Guid.Empty, new AuditLog { Action = $"action-{i}" }, default);
         }
 
-        var recent = await _repository.GetRecentAsync(3, default);
+        var recent = await _repository.GetRecentAsync(Guid.Empty, 3, default);
 
         recent.Should().HaveCount(3);
     }

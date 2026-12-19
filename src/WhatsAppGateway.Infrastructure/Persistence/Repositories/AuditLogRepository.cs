@@ -13,15 +13,21 @@ public class AuditLogRepository : IAuditLogRepository
         _context = context;
     }
 
-    public async Task AddAsync(AuditLog entry, CancellationToken ct)
+    public async Task AddAsync(Guid userId, AuditLog entry, CancellationToken ct)
     {
+        if (entry.UserId != userId)
+        {
+            throw new InvalidOperationException("The audit log owner does not match the current user.");
+        }
+
         _context.AuditLogs.Add(entry);
         await _context.SaveChangesAsync(ct);
     }
 
-    public async Task<IReadOnlyList<AuditLog>> GetRecentAsync(int take, CancellationToken ct) =>
+    public async Task<IReadOnlyList<AuditLog>> GetRecentAsync(Guid userId, int take, CancellationToken ct) =>
         await _context.AuditLogs
             .AsNoTracking()
+            .Where(a => a.UserId == userId)
             .OrderByDescending(a => a.CreatedAt)
             .Take(take)
             .ToListAsync(ct);

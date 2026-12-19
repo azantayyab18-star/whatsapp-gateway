@@ -10,3 +10,8 @@ obj/
 # Engine session data when run outside Docker (WhatsApp device keys!)
 whatsapp-engine/data/
 .run/
+
+dashboard/node_modules/
+dashboard/dist/
+src/WhatsAppGateway.Api/wwwroot/
+.vercel/

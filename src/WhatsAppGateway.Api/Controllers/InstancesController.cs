@@ -14,7 +14,7 @@ namespace WhatsAppGateway.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1/instances")]
-public class InstancesController : ControllerBase
+public class InstancesController : TenantController
 {
     private readonly IInstanceService _instanceService;
 
@@ -29,60 +29,56 @@ public class InstancesController : ControllerBase
     [ProducesResponseType(400)] // validation failed
     [ProducesResponseType(409)] // name already exists
     public async Task<IActionResult> Create([FromBody] CreateInstanceRequest request, CancellationToken ct) =>
-        (await _instanceService.CreateAsync(request, ct)).ToActionResult(201);
+        (await _instanceService.CreateAsync(UserId, request, ct)).ToActionResult(201);
 
-    /// <summary>Lists every instance.</summary>
+    /// <summary>Lists the current user's instances.</summary>
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<InstanceDto>), 200)]
     public async Task<IActionResult> List(CancellationToken ct) =>
-        (await _instanceService.ListAsync(ct)).ToActionResult();
+        (await _instanceService.ListAsync(UserId, ct)).ToActionResult();
 
     /// <summary>Retrieves a single instance by id.</summary>
     [HttpGet("{id:guid}")]
     [ProducesResponseType(typeof(InstanceDto), 200)]
     [ProducesResponseType(404)]
     public async Task<IActionResult> Get(Guid id, CancellationToken ct) =>
-        (await _instanceService.GetAsync(id, ct)).ToActionResult();
+        (await _instanceService.GetAsync(UserId, id, ct)).ToActionResult();
 
     /// <summary>Deletes an instance.</summary>
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(204)]
     [ProducesResponseType(404)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct) =>
-        (await _instanceService.DeleteAsync(id, ct)).ToActionResult(204);
+        (await _instanceService.DeleteAsync(UserId, id, ct)).ToActionResult(204);
 
-    /// <summary>
-    /// Starts pairing this instance with WhatsApp. Currently returns 503 —
-    /// the WhatsApp engine integration is Phase 6 — but this still confirms
-    /// the instance itself exists first.
-    /// </summary>
+    /// <summary>Starts pairing the current user's instance with WhatsApp.</summary>
     [HttpPost("{id:guid}/connect")]
     [ProducesResponseType(200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(503)]
     public async Task<IActionResult> Connect(Guid id, CancellationToken ct) =>
-        (await _instanceService.ConnectAsync(id, ct)).ToActionResult();
+        (await _instanceService.ConnectAsync(UserId, id, ct)).ToActionResult();
 
-    /// <summary>Retrieves the current pairing QR code. Returns 503 until Phase 6.</summary>
+    /// <summary>Retrieves the current pairing QR code.</summary>
     [HttpGet("{id:guid}/qr")]
     [ProducesResponseType(typeof(QrDto), 200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(503)]
     public async Task<IActionResult> GetQr(Guid id, CancellationToken ct) =>
-        (await _instanceService.GetQrAsync(id, ct)).ToActionResult();
+        (await _instanceService.GetQrAsync(UserId, id, ct)).ToActionResult();
 
-    /// <summary>Logs the instance out of WhatsApp. Returns 503 until Phase 6.</summary>
+    /// <summary>Logs the instance out of WhatsApp.</summary>
     [HttpPost("{id:guid}/logout")]
     [ProducesResponseType(200)]
     [ProducesResponseType(404)]
     [ProducesResponseType(503)]
     public async Task<IActionResult> Logout(Guid id, CancellationToken ct) =>
-        (await _instanceService.LogoutAsync(id, ct)).ToActionResult();
+        (await _instanceService.LogoutAsync(UserId, id, ct)).ToActionResult();
 
-    /// <summary>Returns the instance's current connection status — reads from the database, no engine call needed.</summary>
+    /// <summary>Synchronizes the current connection status with the engine.</summary>
     [HttpGet("{id:guid}/status")]
     [ProducesResponseType(typeof(InstanceStatusDto), 200)]
     [ProducesResponseType(404)]
     public async Task<IActionResult> GetStatus(Guid id, CancellationToken ct) =>
-        (await _instanceService.GetStatusAsync(id, ct)).ToActionResult();
+        (await _instanceService.GetStatusAsync(UserId, id, ct)).ToActionResult();
 }

@@ -29,7 +29,7 @@ public class MessageServiceTests
         // explicit default here, or every test below would look exactly
         // like a lost idempotency-key race. Individual tests override this
         // where they actually want to exercise that race.
-        _messages.Setup(r => r.TryAddAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _messages.Setup(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         _service = new MessageService(
             _messages.Object, _instances.Object, _engine.Object,
@@ -37,7 +37,7 @@ public class MessageServiceTests
     }
 
     private void SetConnectedInstance(Guid instanceId) =>
-        _instances.Setup(r => r.GetByIdAsync(instanceId, It.IsAny<CancellationToken>()))
+        _instances.Setup(r => r.GetByIdAsync(Guid.Empty, instanceId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Instance { Id = instanceId, Name = "bimbo", Status = InstanceStatus.Connected });
 
     [Fact]
@@ -49,21 +49,47 @@ public class MessageServiceTests
             .ReturnsAsync(Result<EngineSendResult>.Success(new EngineSendResult("SIMULATED-MSG:1", "sent")));
 
         MessageStatus? statusAtAddTime = null;
-        _messages.Setup(r => r.TryAddAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()))
-            .Callback<Message, CancellationToken>((m, _) => statusAtAddTime = m.Status)
+        _messages.Setup(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, Message, CancellationToken>((_, m, _) => statusAtAddTime = m.Status)
             .ReturnsAsync(true);
 
-        var result = await _service.SendTextAsync(instanceId, new SendTextRequest("923001234567", "hello"), default);
+        var result = await _service.SendTextAsync(Guid.Empty, instanceId, new SendTextRequest("923001234567", "hello"), default);
 
         result.IsSuccess.Should().BeTrue();
         result.Value!.Status.Should().Be(nameof(MessageStatus.Sent));
         statusAtAddTime.Should().Be(MessageStatus.Pending, "the message must be persisted before the engine is ever called");
-        _messages.Verify(r => r.TryAddAsync(
+        _messages.Verify(r => r.TryAddAsync(Guid.Empty,
             It.Is<Message>(m => m.InstanceId == instanceId && m.Body == "hello"),
             It.IsAny<CancellationToken>()), Times.Once);
-        _messages.Verify(r => r.UpdateAsync(
+        _messages.Verify(r => r.UpdateAsync(Guid.Empty,
             It.Is<Message>(m => m.Status == MessageStatus.Sent && m.ExternalMessageId == "SIMULATED-MSG:1"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Scheduled_text_waits_for_due_time_and_is_sent_by_the_worker()
+    {
+        var id = Guid.NewGuid();
+        SetConnectedInstance(id);
+        var due = DateTimeOffset.UtcNow.AddHours(1);
+        Message? saved = null;
+        _messages.Setup(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), default))
+            .Callback<Guid, Message, CancellationToken>((_, m, _) => saved = m)
+            .ReturnsAsync(true);
+        await _service.SendTextAsync(Guid.Empty, id, new SendTextRequest("923001234567", "hello", ScheduledAt: due), default);
+        Assert.NotNull(saved);
+        Assert.Equal(MessageStatus.Queued, saved.Status);
+        Assert.Equal(due.UtcDateTime, saved.NextAttemptAt);
+        _messages.Setup(r => r.GetByIdAsync(Guid.Empty, saved.Id, default)).ReturnsAsync(saved);
+        await _service.RetryPendingAsync(Guid.Empty, saved.Id, default);
+        _engine.VerifyNoOtherCalls();
+
+        saved.NextAttemptAt = DateTime.UtcNow;
+        _engine.Setup(e => e.SendTextAsync(id, saved.RemoteJid, "hello", default))
+            .ReturnsAsync(Result<EngineSendResult>.Success(new EngineSendResult("test", "sent")));
+        await _service.RetryPendingAsync(Guid.Empty, saved.Id, default);
+        Assert.Equal(MessageStatus.Sent, saved.Status);
+        Assert.Null(saved.NextAttemptAt);
     }
 
     // --- Phase 8, Step 4: retry classification ---
@@ -76,7 +102,7 @@ public class MessageServiceTests
         _engine.Setup(e => e.SendTextAsync(instanceId, "923001234567", "hello", It.IsAny<CancellationToken>()))
             .ReturnsAsync(AppError.ServiceUnavailable(ErrorCodes.WhatsAppEngineUnavailable, "engine down"));
 
-        var result = await _service.SendTextAsync(instanceId, new SendTextRequest("923001234567", "hello"), default);
+        var result = await _service.SendTextAsync(Guid.Empty, instanceId, new SendTextRequest("923001234567", "hello"), default);
 
         // The record was created successfully even though the first send
         // attempt failed — Status carries the real outcome, not the
@@ -84,7 +110,7 @@ public class MessageServiceTests
         result.IsSuccess.Should().BeTrue();
         result.Value!.Status.Should().Be(nameof(MessageStatus.Queued),
             "a transient engine failure (Step 4) must schedule a retry, not fail immediately");
-        _messages.Verify(r => r.UpdateAsync(
+        _messages.Verify(r => r.UpdateAsync(Guid.Empty,
             It.Is<Message>(m =>
                 m.Status == MessageStatus.Queued &&
                 m.AttemptCount == 1 &&
@@ -105,12 +131,12 @@ public class MessageServiceTests
         _engine.Setup(e => e.SendTextAsync(instanceId, "923001234567", "hello", It.IsAny<CancellationToken>()))
             .ReturnsAsync(AppError.ServiceUnavailable(errorCode, "rejected"));
 
-        var result = await _service.SendTextAsync(instanceId, new SendTextRequest("923001234567", "hello"), default);
+        var result = await _service.SendTextAsync(Guid.Empty, instanceId, new SendTextRequest("923001234567", "hello"), default);
 
         result.IsSuccess.Should().BeTrue();
         result.Value!.Status.Should().Be(nameof(MessageStatus.Failed),
             "resending the identical request won't change this outcome, so it must not be scheduled for retry");
-        _messages.Verify(r => r.UpdateAsync(
+        _messages.Verify(r => r.UpdateAsync(Guid.Empty,
             It.Is<Message>(m => m.Status == MessageStatus.Failed && m.NextAttemptAt == null),
             It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -129,10 +155,10 @@ public class MessageServiceTests
             _messages.Object, _instances.Object, _engine.Object,
             new SendTextRequestValidator(), new SendMediaRequestValidator(), maxAttempts: 1);
 
-        var result = await service.SendTextAsync(instanceId, new SendTextRequest("923001234567", "hello"), default);
+        var result = await service.SendTextAsync(Guid.Empty, instanceId, new SendTextRequest("923001234567", "hello"), default);
 
         result.Value!.Status.Should().Be(nameof(MessageStatus.Failed));
-        _messages.Verify(r => r.UpdateAsync(
+        _messages.Verify(r => r.UpdateAsync(Guid.Empty,
             It.Is<Message>(m => m.Status == MessageStatus.Failed && m.AttemptCount == 1 && m.NextAttemptAt == null),
             It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -149,10 +175,10 @@ public class MessageServiceTests
             InstanceId = instanceId, RemoteJid = "923001234567", Body = "hello",
             Status = MessageStatus.Sent, ClientMessageId = "order-42"
         };
-        _messages.Setup(r => r.GetByClientMessageIdAsync(instanceId, "order-42", It.IsAny<CancellationToken>()))
+        _messages.Setup(r => r.GetByClientMessageIdAsync(Guid.Empty, instanceId, "order-42", It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
 
-        var result = await _service.SendTextAsync(
+        var result = await _service.SendTextAsync(Guid.Empty,
             instanceId, new SendTextRequest("923001234567", "hello", "order-42"), default);
 
         result.IsSuccess.Should().BeTrue();
@@ -160,7 +186,7 @@ public class MessageServiceTests
         result.Value.Status.Should().Be(nameof(MessageStatus.Sent));
         _engine.Verify(e => e.SendTextAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        _messages.Verify(r => r.TryAddAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
+        _messages.Verify(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -170,16 +196,16 @@ public class MessageServiceTests
         // isn't sending anything new, so today's connectivity is
         // irrelevant to it (see SendTextAsync's doc comment).
         var instanceId = Guid.NewGuid();
-        _instances.Setup(r => r.GetByIdAsync(instanceId, It.IsAny<CancellationToken>()))
+        _instances.Setup(r => r.GetByIdAsync(Guid.Empty, instanceId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Instance { Id = instanceId, Name = "bimbo", Status = InstanceStatus.Disconnected });
         var existing = new Message
         {
             InstanceId = instanceId, RemoteJid = "923001234567", Status = MessageStatus.Sent, ClientMessageId = "order-42"
         };
-        _messages.Setup(r => r.GetByClientMessageIdAsync(instanceId, "order-42", It.IsAny<CancellationToken>()))
+        _messages.Setup(r => r.GetByClientMessageIdAsync(Guid.Empty, instanceId, "order-42", It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
 
-        var result = await _service.SendTextAsync(
+        var result = await _service.SendTextAsync(Guid.Empty,
             instanceId, new SendTextRequest("923001234567", "hello", "order-42"), default);
 
         result.IsSuccess.Should().BeTrue();
@@ -194,18 +220,18 @@ public class MessageServiceTests
         // Loses the actual insert race (Step 2 — "concurrent duplicate
         // requests must also be safe"): another request with the identical
         // key committed first.
-        _messages.Setup(r => r.TryAddAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _messages.Setup(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
         var winner = new Message
         {
             InstanceId = instanceId, RemoteJid = "923001234567", Status = MessageStatus.Sent, ClientMessageId = "order-42"
         };
         // No existing row at the initial lookup (this request thinks it's
         // first); re-queried after the failed insert, finds the winner.
-        _messages.SetupSequence(r => r.GetByClientMessageIdAsync(instanceId, "order-42", It.IsAny<CancellationToken>()))
+        _messages.SetupSequence(r => r.GetByClientMessageIdAsync(Guid.Empty, instanceId, "order-42", It.IsAny<CancellationToken>()))
             .ReturnsAsync((Message?)null)
             .ReturnsAsync(winner);
 
-        var result = await _service.SendTextAsync(
+        var result = await _service.SendTextAsync(Guid.Empty,
             instanceId, new SendTextRequest("923001234567", "hello", "order-42"), default);
 
         result.IsSuccess.Should().BeTrue();
@@ -226,10 +252,10 @@ public class MessageServiceTests
         _engine.Setup(e => e.SendTextAsync(instanceId, "923001234567", "hello", It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<EngineSendResult>.Success(new EngineSendResult("SIMULATED-MSG:1", "sent")));
 
-        await _service.SendTextAsync(instanceId, new SendTextRequest("923001234567", "hello"), default);
-        await _service.SendTextAsync(instanceId, new SendTextRequest("923001234567", "hello"), default);
+        await _service.SendTextAsync(Guid.Empty, instanceId, new SendTextRequest("923001234567", "hello"), default);
+        await _service.SendTextAsync(Guid.Empty, instanceId, new SendTextRequest("923001234567", "hello"), default);
 
-        _messages.Verify(r => r.GetByClientMessageIdAsync(
+        _messages.Verify(r => r.GetByClientMessageIdAsync(Guid.Empty,
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _engine.Verify(e => e.SendTextAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
@@ -238,13 +264,13 @@ public class MessageServiceTests
     [Fact]
     public async Task SendTextAsync_returns_not_found_for_a_missing_instance()
     {
-        _instances.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+        _instances.Setup(r => r.GetByIdAsync(Guid.Empty, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Instance?)null);
 
-        var result = await _service.SendTextAsync(Guid.NewGuid(), new SendTextRequest("923001234567", "hello"), default);
+        var result = await _service.SendTextAsync(Guid.Empty, Guid.NewGuid(), new SendTextRequest("923001234567", "hello"), default);
 
         result.Error!.Code.Should().Be(ErrorCodes.InstanceNotFound);
-        _messages.Verify(r => r.TryAddAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
+        _messages.Verify(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
         _engine.Verify(e => e.SendTextAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -252,13 +278,13 @@ public class MessageServiceTests
     [Fact]
     public async Task SendTextAsync_rejects_a_disconnected_instance_without_calling_the_engine()
     {
-        _instances.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+        _instances.Setup(r => r.GetByIdAsync(Guid.Empty, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Instance { Name = "bimbo", Status = InstanceStatus.Disconnected });
 
-        var result = await _service.SendTextAsync(Guid.NewGuid(), new SendTextRequest("923001234567", "hello"), default);
+        var result = await _service.SendTextAsync(Guid.Empty, Guid.NewGuid(), new SendTextRequest("923001234567", "hello"), default);
 
         result.Error!.Code.Should().Be(ErrorCodes.InstanceNotConnected);
-        _messages.Verify(r => r.TryAddAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
+        _messages.Verify(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
         _engine.Verify(e => e.SendTextAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -266,19 +292,19 @@ public class MessageServiceTests
     [Fact]
     public async Task SendTextAsync_rejects_invalid_input_before_checking_the_instance()
     {
-        var result = await _service.SendTextAsync(Guid.NewGuid(), new SendTextRequest("not-a-phone-number", "hi"), default);
+        var result = await _service.SendTextAsync(Guid.Empty, Guid.NewGuid(), new SendTextRequest("not-a-phone-number", "hi"), default);
 
         result.Error!.Code.Should().Be(ErrorCodes.MessageInvalid);
-        _instances.Verify(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _instances.Verify(r => r.GetByIdAsync(Guid.Empty, It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task GetAsync_returns_not_found_for_a_missing_message()
     {
-        _messages.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+        _messages.Setup(r => r.GetByIdAsync(Guid.Empty, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Message?)null);
 
-        var result = await _service.GetAsync(Guid.NewGuid(), default);
+        var result = await _service.GetAsync(Guid.Empty, Guid.NewGuid(), default);
 
         result.Error!.Code.Should().Be(ErrorCodes.MessageNotFound);
     }
@@ -287,10 +313,11 @@ public class MessageServiceTests
     public async Task GetByInstanceAsync_maps_repository_results_to_dtos()
     {
         var instanceId = Guid.NewGuid();
-        _messages.Setup(r => r.GetByInstanceAsync(instanceId, 0, 10, It.IsAny<CancellationToken>()))
+        SetConnectedInstance(instanceId);
+        _messages.Setup(r => r.GetByInstanceAsync(Guid.Empty, instanceId, 0, 10, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Message> { new() { InstanceId = instanceId, RemoteJid = "x", Body = "hi" } });
 
-        var result = await _service.GetByInstanceAsync(instanceId, 0, 10, default);
+        var result = await _service.GetByInstanceAsync(Guid.Empty, instanceId, 0, 10, default);
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Should().ContainSingle(m => m.Body == "hi");
@@ -308,14 +335,14 @@ public class MessageServiceTests
             MessageType = MessageType.Text, Status = MessageStatus.Queued, AttemptCount = 1,
             LockedAt = DateTime.UtcNow, LockedBy = "worker-1"
         };
-        _messages.Setup(r => r.GetByIdAsync(message.Id, It.IsAny<CancellationToken>())).ReturnsAsync(message);
+        _messages.Setup(r => r.GetByIdAsync(Guid.Empty, message.Id, It.IsAny<CancellationToken>())).ReturnsAsync(message);
         SetConnectedInstance(instanceId);
         _engine.Setup(e => e.SendTextAsync(instanceId, "923001234567", "hello", It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<EngineSendResult>.Success(new EngineSendResult("SIMULATED-MSG:2", "sent")));
 
-        await _service.RetryPendingAsync(message.Id, default);
+        await _service.RetryPendingAsync(Guid.Empty, message.Id, default);
 
-        _messages.Verify(r => r.UpdateAsync(
+        _messages.Verify(r => r.UpdateAsync(Guid.Empty,
             It.Is<Message>(m =>
                 m.Status == MessageStatus.Sent && m.LockedAt == null && m.LockedBy == null &&
                 m.ExternalMessageId == "SIMULATED-MSG:2"),
@@ -332,15 +359,15 @@ public class MessageServiceTests
             MessageType = MessageType.Text, Status = MessageStatus.Queued, AttemptCount = 1,
             LockedAt = DateTime.UtcNow, LockedBy = "worker-1"
         };
-        _messages.Setup(r => r.GetByIdAsync(message.Id, It.IsAny<CancellationToken>())).ReturnsAsync(message);
-        _instances.Setup(r => r.GetByIdAsync(instanceId, It.IsAny<CancellationToken>()))
+        _messages.Setup(r => r.GetByIdAsync(Guid.Empty, message.Id, It.IsAny<CancellationToken>())).ReturnsAsync(message);
+        _instances.Setup(r => r.GetByIdAsync(Guid.Empty, instanceId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Instance { Id = instanceId, Name = "bimbo", Status = InstanceStatus.Disconnected });
 
-        await _service.RetryPendingAsync(message.Id, default);
+        await _service.RetryPendingAsync(Guid.Empty, message.Id, default);
 
         _engine.Verify(e => e.SendTextAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        _messages.Verify(r => r.UpdateAsync(
+        _messages.Verify(r => r.UpdateAsync(Guid.Empty,
             It.Is<Message>(m => m.Status == MessageStatus.Failed && m.LockedAt == null),
             It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -348,13 +375,13 @@ public class MessageServiceTests
     [Fact]
     public async Task RetryPendingAsync_does_nothing_when_the_claimed_message_no_longer_exists()
     {
-        _messages.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+        _messages.Setup(r => r.GetByIdAsync(Guid.Empty, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Message?)null);
 
-        var act = async () => await _service.RetryPendingAsync(Guid.NewGuid(), default);
+        var act = async () => await _service.RetryPendingAsync(Guid.Empty, Guid.NewGuid(), default);
 
         await act.Should().NotThrowAsync();
-        _messages.Verify(r => r.UpdateAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
+        _messages.Verify(r => r.UpdateAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -367,12 +394,12 @@ public class MessageServiceTests
             MediaUrl = "https://example.com/i.pdf", FileName = "invoice-42.pdf", MimeType = "application/pdf",
             MessageType = MessageType.Document, Status = MessageStatus.Queued, AttemptCount = 1
         };
-        _messages.Setup(r => r.GetByIdAsync(message.Id, It.IsAny<CancellationToken>())).ReturnsAsync(message);
+        _messages.Setup(r => r.GetByIdAsync(Guid.Empty, message.Id, It.IsAny<CancellationToken>())).ReturnsAsync(message);
         SetConnectedInstance(instanceId);
         _engine.Setup(e => e.SendMediaAsync(instanceId, It.IsAny<EngineSendMediaRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<EngineSendResult>.Success(new EngineSendResult("3EB0", "sent")));
 
-        await _service.RetryPendingAsync(message.Id, default);
+        await _service.RetryPendingAsync(Guid.Empty, message.Id, default);
 
         _engine.Verify(e => e.SendMediaAsync(instanceId,
             It.Is<EngineSendMediaRequest>(r =>
@@ -386,14 +413,14 @@ public class MessageServiceTests
     {
         var instanceId = Guid.NewGuid();
         SetConnectedInstance(instanceId);
-        _messages.Setup(r => r.TryAddAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _messages.Setup(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _engine.Setup(e => e.SendMediaAsync(instanceId, It.IsAny<EngineSendMediaRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<EngineSendResult>.Success(new EngineSendResult("3EB0", "sent")));
 
-        await _service.SendDocumentAsync(instanceId,
+        await _service.SendDocumentAsync(Guid.Empty, instanceId,
             new SendMediaRequest("923001234567", "https://example.com/i.pdf", null, "invoice-42.pdf", "application/pdf"), default);
 
-        _messages.Verify(r => r.TryAddAsync(
+        _messages.Verify(r => r.TryAddAsync(Guid.Empty,
             It.Is<Message>(m => m.FileName == "invoice-42.pdf" && m.MimeType == "application/pdf"),
             It.IsAny<CancellationToken>()), Times.Once);
     }

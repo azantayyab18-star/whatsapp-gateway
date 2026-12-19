@@ -75,7 +75,8 @@ public class EngineEventProcessor : IEngineEventProcessor
 
     private async Task ProcessEventAsync(EngineEvent evt, CancellationToken ct)
     {
-        var instance = await _instances.GetByIdAsync(evt.InstanceId, ct);
+        var owner = await _instances.GetUserIdByIdAsync(evt.InstanceId, ct);
+        var instance = owner.HasValue ? await _instances.GetByIdAsync(owner.Value, evt.InstanceId, ct) : null;
         if (instance is null)
         {
             _logger.LogWarning(
@@ -126,7 +127,7 @@ public class EngineEventProcessor : IEngineEventProcessor
         // is ever called twice for the same underlying event (e.g. a
         // process restart between dequeue and persist), this stops it
         // becoming two Message rows and two webhook fan-outs.
-        var existing = await _messages.GetByExternalMessageIdAsync(payload.MessageId, ct);
+        var existing = await _messages.GetByExternalMessageIdAsync(instance.UserId, instance.Id, payload.MessageId, ct);
         if (existing is not null)
         {
             _logger.LogInformation(
@@ -137,6 +138,7 @@ public class EngineEventProcessor : IEngineEventProcessor
 
         var message = new Message
         {
+            UserId = instance.UserId,
             InstanceId = instance.Id,
             RemoteJid = payload.FromJid,
             MessageType = ParseMessageType(payload.Type),
@@ -148,9 +150,10 @@ public class EngineEventProcessor : IEngineEventProcessor
             DeliveredAt = evt.OccurredAt
         };
 
-        await _messages.AddAsync(message, ct);
+        await _messages.AddAsync(instance.UserId, message, ct);
 
         await _webhooks.DispatchEventAsync(
+            instance.UserId,
             "message.received",
             instance.Id.ToString(),
             new

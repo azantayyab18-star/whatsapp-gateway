@@ -21,12 +21,13 @@ public class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
 
         builder.Property(a => a.CreatedAt).IsRequired().HasColumnType("timestamp with time zone");
 
-        // Audit logs are read by recency (dashboards, incident review) and
-        // filtered by action type. The current domain has no InstanceId or
-        // user foreign key on this entity — Actor is a plain string, not a
-        // reference — so no relationship is added; that would be inventing
-        // a link the model doesn't have.
         builder.HasIndex(a => a.CreatedAt);
         builder.HasIndex(a => a.Action);
+        builder.HasIndex(a => a.UserId);
+
+        builder.HasOne(a => a.User)
+            .WithMany()
+            .HasForeignKey(a => a.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

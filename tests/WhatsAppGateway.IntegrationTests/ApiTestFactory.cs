@@ -18,12 +18,6 @@ namespace WhatsAppGateway.IntegrationTests;
 // ConfigureWebHost/ConfigureAppConfiguration override (which is merged in
 // too late to reach that early read).
 //
-// Uses EnsureCreatedAsync rather than MigrateAsync: this environment has no
-// way to confirm whether a real InitialCreate migration currently exists in
-// the working copy this runs against. EnsureCreatedAsync builds the schema
-// directly from the current model instead, which is enough to exercise the
-// API layer — migration-apply correctness specifically is already covered
-// by DatabaseIntegrationTests (Phase 2).
 public class ApiTestFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private const string ConnectionStringEnvVar = "ConnectionStrings__Default";
@@ -61,6 +55,7 @@ public class ApiTestFactory : WebApplicationFactory<Program>, IAsyncLifetime
     async Task IAsyncLifetime.InitializeAsync()
     {
         await _postgres.StartAsync();
+        Environment.SetEnvironmentVariable("JWT_SECRET", "test-only-signing-secret-for-gateway-factory");
         Environment.SetEnvironmentVariable(ConnectionStringEnvVar, _postgres.GetConnectionString());
 
         // The default WhatsAppEngine:BaseUrl (http://whatsapp-engine:8081)
@@ -81,7 +76,7 @@ public class ApiTestFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // so the schema exists before any test method runs.
         using var scope = Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
-        await context.Database.EnsureCreatedAsync();
+        await context.Database.MigrateAsync();
     }
 
     async Task IAsyncLifetime.DisposeAsync()

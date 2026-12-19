@@ -28,7 +28,7 @@ public class AuditLogsApiTests
         {
             var auditLogService = scope.ServiceProvider.GetRequiredService<IAuditLogService>();
             action = $"test.action.{Guid.NewGuid():N}";
-            await auditLogService.RecordAsync(new RecordAuditEntryRequest(action, "test", null), default);
+            await auditLogService.RecordAsync(Guid.Empty, new RecordAuditEntryRequest(action, "test", null), default);
         }
 
         var (client, _) = await ApiKeyTestHelper.CreateAuthenticatedClientAsync(_factory);

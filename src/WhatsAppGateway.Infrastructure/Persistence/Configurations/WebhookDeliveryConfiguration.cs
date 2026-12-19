@@ -53,6 +53,12 @@ public class WebhookDeliveryConfiguration : IEntityTypeConfiguration<WebhookDeli
             .WithMany(w => w.Deliveries)
             .HasForeignKey(d => d.WebhookId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne(d => d.User)
+            .WithMany()
+            .HasForeignKey(d => d.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.HasIndex(d => new { d.UserId, d.Success, d.NextAttemptAt });
         // EF Core adds an index on WebhookId (the FK) by convention automatically.
     }
 }

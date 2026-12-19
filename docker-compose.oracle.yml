@@ -1,0 +1,21 @@
+services:
+  api:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      GATEWAY_HOST: ${GATEWAY_HOST:?Set GATEWAY_HOST to the public DNS name of your Oracle VM}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - api
+volumes:
+  caddy-data:
+  caddy-config:

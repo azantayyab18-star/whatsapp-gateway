@@ -58,9 +58,9 @@ public class MessageRepositoryTests : IAsyncLifetime
     public async Task Create_then_retrieve_message()
     {
         var message = NewMessage();
-        await _repository.AddAsync(message, default);
+        await _repository.AddAsync(Guid.Empty, message, default);
 
-        var retrieved = await _repository.GetByIdAsync(message.Id, default);
+        var retrieved = await _repository.GetByIdAsync(Guid.Empty, message.Id, default);
 
         retrieved.Should().NotBeNull();
         retrieved!.Body.Should().Be(message.Body);
@@ -71,13 +71,13 @@ public class MessageRepositoryTests : IAsyncLifetime
     {
         var older = NewMessage(createdAt: DateTime.UtcNow.AddMinutes(-10));
         var newer = NewMessage(createdAt: DateTime.UtcNow);
-        await _repository.AddAsync(older, default);
-        await _repository.AddAsync(newer, default);
+        await _repository.AddAsync(Guid.Empty, older, default);
+        await _repository.AddAsync(Guid.Empty, newer, default);
 
         var otherInstance = new Instance { Name = $"other-{Guid.NewGuid():N}" };
         _context.Instances.Add(otherInstance);
         await _context.SaveChangesAsync();
-        await _repository.AddAsync(new Message
+        await _repository.AddAsync(Guid.Empty, new Message
         {
             InstanceId = otherInstance.Id,
             RemoteJid = "923009999999@s.whatsapp.net",
@@ -85,7 +85,7 @@ public class MessageRepositoryTests : IAsyncLifetime
             Direction = MessageDirection.Outbound
         }, default);
 
-        var page = await _repository.GetByInstanceAsync(_instance.Id, 0, 10, default);
+        var page = await _repository.GetByInstanceAsync(Guid.Empty, _instance.Id, 0, 10, default);
 
         page.Select(m => m.Id).Should().Equal(newer.Id, older.Id); // newest first
         page.Should().OnlyContain(m => m.InstanceId == _instance.Id);
@@ -96,10 +96,10 @@ public class MessageRepositoryTests : IAsyncLifetime
     {
         var pending = NewMessage(MessageStatus.Pending);
         var sent = NewMessage(MessageStatus.Sent);
-        await _repository.AddAsync(pending, default);
-        await _repository.AddAsync(sent, default);
+        await _repository.AddAsync(Guid.Empty, pending, default);
+        await _repository.AddAsync(Guid.Empty, sent, default);
 
-        var pendingOnly = await _repository.GetByStatusAsync(MessageStatus.Pending, 100, default);
+        var pendingOnly = await _repository.GetByStatusAsync(Guid.Empty, MessageStatus.Pending, 100, default);
 
         pendingOnly.Should().Contain(m => m.Id == pending.Id);
         pendingOnly.Should().NotContain(m => m.Id == sent.Id);
@@ -110,10 +110,10 @@ public class MessageRepositoryTests : IAsyncLifetime
     {
         var first = NewMessage(MessageStatus.Queued, createdAt: DateTime.UtcNow.AddMinutes(-5));
         var second = NewMessage(MessageStatus.Queued, createdAt: DateTime.UtcNow);
-        await _repository.AddAsync(second, default); // inserted out of order on purpose
-        await _repository.AddAsync(first, default);
+        await _repository.AddAsync(Guid.Empty, second, default); // inserted out of order on purpose
+        await _repository.AddAsync(Guid.Empty, first, default);
 
-        var queued = await _repository.GetByStatusAsync(MessageStatus.Queued, 100, default);
+        var queued = await _repository.GetByStatusAsync(Guid.Empty, MessageStatus.Queued, 100, default);
 
         // Filtered to just the two messages this test created before
         // asserting exact order — this file's tests all run against one
@@ -133,9 +133,9 @@ public class MessageRepositoryTests : IAsyncLifetime
     {
         var externalId = $"wamid.{Guid.NewGuid():N}";
         var message = NewMessage(externalId: externalId);
-        await _repository.AddAsync(message, default);
+        await _repository.AddAsync(Guid.Empty, message, default);
 
-        var retrieved = await _repository.GetByExternalMessageIdAsync(externalId, default);
+        var retrieved = await _repository.GetByExternalMessageIdAsync(Guid.Empty, _instance.Id, externalId, default);
 
         retrieved.Should().NotBeNull();
         retrieved!.Id.Should().Be(message.Id);
@@ -145,13 +145,13 @@ public class MessageRepositoryTests : IAsyncLifetime
     public async Task Update_persists_status_transition()
     {
         var message = NewMessage(MessageStatus.Pending);
-        await _repository.AddAsync(message, default);
+        await _repository.AddAsync(Guid.Empty, message, default);
 
         message.Status = MessageStatus.Sent;
         message.SentAt = DateTime.UtcNow;
-        await _repository.UpdateAsync(message, default);
+        await _repository.UpdateAsync(Guid.Empty, message, default);
 
-        var retrieved = await _repository.GetByIdAsync(message.Id, default);
+        var retrieved = await _repository.GetByIdAsync(Guid.Empty, message.Id, default);
         retrieved!.Status.Should().Be(MessageStatus.Sent);
         retrieved.SentAt.Should().NotBeNull();
     }
@@ -162,7 +162,7 @@ public class MessageRepositoryTests : IAsyncLifetime
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        var act = async () => await _repository.GetByIdAsync(Guid.NewGuid(), cts.Token);
+        var act = async () => await _repository.GetByIdAsync(Guid.Empty, Guid.NewGuid(), cts.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
@@ -175,9 +175,9 @@ public class MessageRepositoryTests : IAsyncLifetime
         var key = $"order-{Guid.NewGuid():N}";
         var message = NewMessage();
         message.ClientMessageId = key;
-        await _repository.AddAsync(message, default);
+        await _repository.AddAsync(Guid.Empty, message, default);
 
-        var retrieved = await _repository.GetByClientMessageIdAsync(_instance.Id, key, default);
+        var retrieved = await _repository.GetByClientMessageIdAsync(Guid.Empty, _instance.Id, key, default);
 
         retrieved.Should().NotBeNull();
         retrieved!.Id.Should().Be(message.Id);
@@ -189,13 +189,13 @@ public class MessageRepositoryTests : IAsyncLifetime
         var key = $"order-{Guid.NewGuid():N}";
         var message = NewMessage();
         message.ClientMessageId = key;
-        await _repository.AddAsync(message, default);
+        await _repository.AddAsync(Guid.Empty, message, default);
 
         var otherInstance = new Instance { Name = $"other-{Guid.NewGuid():N}" };
         _context.Instances.Add(otherInstance);
         await _context.SaveChangesAsync();
 
-        var retrieved = await _repository.GetByClientMessageIdAsync(otherInstance.Id, key, default);
+        var retrieved = await _repository.GetByClientMessageIdAsync(Guid.Empty, otherInstance.Id, key, default);
 
         // Scoped per-instance (MessageConfiguration) — two different
         // instances legitimately may reuse overlapping client-generated keys.
@@ -214,11 +214,11 @@ public class MessageRepositoryTests : IAsyncLifetime
         var key = $"order-{Guid.NewGuid():N}";
         var first = NewMessage();
         first.ClientMessageId = key;
-        (await _repository.TryAddAsync(first, default)).Should().BeTrue();
+        (await _repository.TryAddAsync(Guid.Empty, first, default)).Should().BeTrue();
 
         var second = NewMessage();
         second.ClientMessageId = key;
-        var insertedSecond = await _repository.TryAddAsync(second, default);
+        var insertedSecond = await _repository.TryAddAsync(Guid.Empty, second, default);
 
         insertedSecond.Should().BeFalse(
             "the database's unique constraint (not just application logic) must reject the duplicate key");
@@ -240,8 +240,8 @@ public class MessageRepositoryTests : IAsyncLifetime
         second.InstanceId = otherInstance.Id;
         second.ClientMessageId = key;
 
-        (await _repository.TryAddAsync(first, default)).Should().BeTrue();
-        (await _repository.TryAddAsync(second, default)).Should().BeTrue(
+        (await _repository.TryAddAsync(Guid.Empty, first, default)).Should().BeTrue();
+        (await _repository.TryAddAsync(Guid.Empty, second, default)).Should().BeTrue(
             "uniqueness is scoped per instance, not global");
     }
 
@@ -251,8 +251,8 @@ public class MessageRepositoryTests : IAsyncLifetime
         var first = NewMessage(); // ClientMessageId left null
         var second = NewMessage();
 
-        (await _repository.TryAddAsync(first, default)).Should().BeTrue();
-        (await _repository.TryAddAsync(second, default)).Should().BeTrue(
+        (await _repository.TryAddAsync(Guid.Empty, first, default)).Should().BeTrue();
+        (await _repository.TryAddAsync(Guid.Empty, second, default)).Should().BeTrue(
             "the unique index is filtered to ClientMessageId IS NOT NULL — most messages have no idempotency key at all (Step 18 backward compatibility)");
     }
 
@@ -281,8 +281,8 @@ public class MessageRepositoryTests : IAsyncLifetime
         messageB.ClientMessageId = key;
 
         var resultsTask = Task.WhenAll(
-            repoA.TryAddAsync(messageA, default),
-            repoB.TryAddAsync(messageB, default));
+            repoA.TryAddAsync(Guid.Empty, messageA, default),
+            repoB.TryAddAsync(Guid.Empty, messageB, default));
         var results = await resultsTask;
 
         results.Count(r => r).Should().Be(1, "exactly one of the two genuinely concurrent inserts must win");
@@ -300,9 +300,9 @@ public class MessageRepositoryTests : IAsyncLifetime
         var notYetDue = NewMessage(MessageStatus.Queued);
         notYetDue.NextAttemptAt = DateTime.UtcNow.AddHours(1);
         var sent = NewMessage(MessageStatus.Sent); // never queued for retry at all
-        await _repository.AddAsync(due, default);
-        await _repository.AddAsync(notYetDue, default);
-        await _repository.AddAsync(sent, default);
+        await _repository.AddAsync(Guid.Empty, due, default);
+        await _repository.AddAsync(Guid.Empty, notYetDue, default);
+        await _repository.AddAsync(Guid.Empty, sent, default);
 
         var claimed = await _repository.ClaimDueForRetryAsync(
             DateTime.UtcNow, take: 10, workerId: "worker-1", staleAfter: TimeSpan.FromMinutes(1), ct: default);
@@ -323,7 +323,7 @@ public class MessageRepositoryTests : IAsyncLifetime
     {
         var due = NewMessage(MessageStatus.Queued);
         due.NextAttemptAt = DateTime.UtcNow.AddMinutes(-1);
-        await _repository.AddAsync(due, default);
+        await _repository.AddAsync(Guid.Empty, due, default);
 
         var claimed = await _repository.ClaimDueForRetryAsync(
             DateTime.UtcNow, take: 10, workerId: "worker-1", staleAfter: TimeSpan.FromMinutes(1), ct: default);
@@ -347,7 +347,7 @@ public class MessageRepositoryTests : IAsyncLifetime
     {
         var due = NewMessage(MessageStatus.Queued);
         due.NextAttemptAt = DateTime.UtcNow.AddMinutes(-1);
-        await _repository.AddAsync(due, default);
+        await _repository.AddAsync(Guid.Empty, due, default);
 
         var options = new DbContextOptionsBuilder<GatewayDbContext>()
             .UseNpgsql(_fixture.Container.GetConnectionString())
@@ -384,7 +384,7 @@ public class MessageRepositoryTests : IAsyncLifetime
         stuck.NextAttemptAt = DateTime.UtcNow.AddMinutes(-10);
         stuck.LockedAt = DateTime.UtcNow.AddMinutes(-5);
         stuck.LockedBy = "dead-worker";
-        await _repository.AddAsync(stuck, default);
+        await _repository.AddAsync(Guid.Empty, stuck, default);
 
         var claimed = await _repository.ClaimDueForRetryAsync(
             DateTime.UtcNow, take: 10, workerId: "worker-recovery",
@@ -400,7 +400,7 @@ public class MessageRepositoryTests : IAsyncLifetime
         recentlyClaimed.NextAttemptAt = DateTime.UtcNow.AddMinutes(-10);
         recentlyClaimed.LockedAt = DateTime.UtcNow;
         recentlyClaimed.LockedBy = "worker-still-working";
-        await _repository.AddAsync(recentlyClaimed, default);
+        await _repository.AddAsync(Guid.Empty, recentlyClaimed, default);
 
         var claimed = await _repository.ClaimDueForRetryAsync(
             DateTime.UtcNow, take: 10, workerId: "worker-2",

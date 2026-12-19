@@ -11,7 +11,7 @@ namespace WhatsAppGateway.Application.Services;
 
 public class ApiKeyService : IApiKeyService
 {
-    private const int PrefixLength = 12; // well under ApiKeyConfiguration's KeyPrefix max length of 20 (Phase 2)
+    private const int PrefixLength = 12;
 
     private readonly IApiKeyRepository _repository;
     private readonly IValidator<CreateApiKeyRequest> _createValidator;
@@ -22,7 +22,8 @@ public class ApiKeyService : IApiKeyService
         _createValidator = createValidator;
     }
 
-    public async Task<Result<CreateApiKeyResponse>> CreateAsync(CreateApiKeyRequest request, CancellationToken ct)
+    public async Task<Result<CreateApiKeyResponse>> CreateAsync(
+        Guid userId, CreateApiKeyRequest request, CancellationToken ct)
     {
         var validation = await _createValidator.ValidateAsync(request, ct);
         if (!validation.IsValid)
@@ -31,38 +32,40 @@ public class ApiKeyService : IApiKeyService
         }
 
         var (plaintextKey, prefix, secret) = GenerateKeyMaterial();
-
         var apiKey = new ApiKey
         {
+            UserId = userId,
             Name = request.Name,
             KeyPrefix = prefix,
             KeyHash = Hash(secret),
             ExpiresAt = request.ExpiresAt
         };
 
-        await _repository.AddAsync(apiKey, ct);
-
-        // The only place the plaintext key ever appears — never logged,
-        // never stored, never returned by any other method.
+        await _repository.AddAsync(userId, apiKey, ct);
         return Result<CreateApiKeyResponse>.Success(
             new CreateApiKeyResponse(apiKey.Id, apiKey.Name, plaintextKey, apiKey.CreatedAt, apiKey.ExpiresAt));
     }
 
-    public async Task<Result<bool>> RevokeAsync(Guid apiKeyId, CancellationToken ct)
+    public async Task<Result<IReadOnlyList<ApiKeyDto>>> ListAsync(Guid userId, CancellationToken ct)
     {
-        var existing = await _repository.GetByIdAsync(apiKeyId, ct);
+        var keys = await _repository.GetAllAsync(userId, ct);
+        return Result<IReadOnlyList<ApiKeyDto>>.Success(keys.Select(k =>
+            new ApiKeyDto(k.Id, k.Name, k.KeyPrefix, k.CreatedAt, k.ExpiresAt, k.RevokedAt)).ToList());
+    }
+
+    public async Task<Result<bool>> RevokeAsync(Guid userId, Guid apiKeyId, CancellationToken ct)
+    {
+        var existing = await _repository.GetByIdAsync(userId, apiKeyId, ct);
         if (existing is null)
         {
             return AppError.NotFound(ErrorCodes.ApiKeyNotFound, $"API key '{apiKeyId}' was not found.");
         }
 
-        // Existence is already confirmed above, so a false here can only
-        // mean "was already revoked" — a successful no-op, not a 404.
-        var revokedJustNow = await _repository.RevokeAsync(apiKeyId, ct);
+        var revokedJustNow = await _repository.RevokeAsync(userId, apiKeyId, ct);
         return Result<bool>.Success(revokedJustNow);
     }
 
-    public async Task<Result<Guid>> ValidateAsync(string presentedKey, CancellationToken ct)
+    public async Task<Result<ValidatedApiKey>> ValidateAsync(string presentedKey, CancellationToken ct)
     {
         var parts = presentedKey.Split('.', 2);
         if (parts.Length != 2)
@@ -74,16 +77,12 @@ public class ApiKeyService : IApiKeyService
         var candidates = await _repository.GetActiveByPrefixAsync(prefix, ct);
         var presentedHashBytes = Convert.FromHexString(Hash(secret));
 
-        // GetActiveByPrefixAsync can legitimately return more than one
-        // candidate (KeyPrefix isn't unique — see Phase 3 report), so every
-        // candidate is hash-compared, not just the first. Constant-time
-        // comparison guards against a timing attack on the hash match.
         foreach (var candidate in candidates)
         {
             var candidateHashBytes = Convert.FromHexString(candidate.KeyHash);
             if (CryptographicOperations.FixedTimeEquals(candidateHashBytes, presentedHashBytes))
             {
-                return Result<Guid>.Success(candidate.Id);
+                return Result<ValidatedApiKey>.Success(new ValidatedApiKey(candidate.Id, candidate.UserId));
             }
         }
 
@@ -92,11 +91,6 @@ public class ApiKeyService : IApiKeyService
 
     private static (string PlaintextKey, string Prefix, string Secret) GenerateKeyMaterial()
     {
-        // RandomToken strips non-alphanumeric base64 characters, which can
-        // shorten the string unpredictably — requesting extra bytes here
-        // guarantees at least PrefixLength characters remain even in the
-        // unlikely case several get stripped, so the [..PrefixLength] slice
-        // below can't go out of range.
         var prefix = RandomToken(16)[..PrefixLength];
         var secret = RandomToken(32);
         return ($"{prefix}.{secret}", prefix, secret);

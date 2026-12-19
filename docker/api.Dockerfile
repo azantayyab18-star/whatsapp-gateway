@@ -1,3 +1,10 @@
+FROM node:22-alpine AS dashboard
+WORKDIR /ui
+COPY dashboard/package*.json ./
+RUN npm ci
+COPY dashboard/ ./
+RUN npm run build
+
 # ---- Build stage ----
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
@@ -13,6 +20,7 @@ COPY tests/WhatsAppGateway.IntegrationTests/WhatsAppGateway.IntegrationTests.csp
 RUN dotnet restore src/WhatsAppGateway.Api/WhatsAppGateway.Api.csproj
 
 COPY src/ src/
+COPY --from=dashboard /ui/dist/ src/WhatsAppGateway.Api/wwwroot/
 
 RUN dotnet publish src/WhatsAppGateway.Api/WhatsAppGateway.Api.csproj -c Release -o /app --no-restore
 

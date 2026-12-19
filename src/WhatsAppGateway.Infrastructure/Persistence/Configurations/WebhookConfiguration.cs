@@ -27,10 +27,15 @@ public class WebhookConfiguration : IEntityTypeConfiguration<Webhook>
 
         // Delivery worker's primary filter: only fan events out to active webhooks.
         builder.HasIndex(w => w.IsActive);
+        builder.HasIndex(w => w.UserId);
 
-        // Deliberately no relationship to Instance: the domain model has no
-        // InstanceId on Webhook, matching the spec's global (not
-        // instance-scoped) POST /api/v1/webhooks design. Not invented here.
+        builder.HasOne(w => w.User)
+            .WithMany()
+            .HasForeignKey(w => w.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Deliberately no relationship to Instance: webhooks are scoped to
+        // the owning user rather than to one instance.
 
         // The Webhook -> WebhookDelivery relationship is configured from the
         // dependent side, in WebhookDeliveryConfiguration.

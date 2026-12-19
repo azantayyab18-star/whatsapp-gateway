@@ -3,6 +3,8 @@ namespace WhatsAppGateway.Domain.Entities;
 public class ApiKey
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public User? User { get; set; }
     public string Name { get; set; } = default!;
 
     // Hash only. The plaintext key is shown to the caller exactly once, at creation time.

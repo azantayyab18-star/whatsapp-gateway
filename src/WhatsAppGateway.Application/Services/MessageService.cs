@@ -79,7 +79,7 @@ public class MessageService : IMessageService
     // from the database's unique constraint via TryAddAsync, not from this
     // check alone.
     public async Task<Result<SendMessageResponse>> SendTextAsync(
-        Guid instanceId, SendTextRequest request, CancellationToken ct)
+        Guid userId, Guid instanceId, SendTextRequest request, CancellationToken ct)
     {
         var validation = await _textValidator.ValidateAsync(request, ct);
         if (!validation.IsValid)
@@ -87,56 +87,63 @@ public class MessageService : IMessageService
             return AppError.BadRequest(ErrorCodes.MessageInvalid, validation.ToString());
         }
 
-        var replay = await FindIdempotentReplayAsync(instanceId, request.ClientMessageId, ct);
+        var instance = await _instances.GetByIdAsync(userId, instanceId, ct);
+        if (instance is null)
+        {
+            return AppError.NotFound(ErrorCodes.InstanceNotFound, $"Instance '{instanceId}' was not found.");
+        }
+
+        var replay = await FindIdempotentReplayAsync(userId, instanceId, request.ClientMessageId, ct);
         if (replay is not null)
         {
             return Result<SendMessageResponse>.Success(replay);
         }
 
-        var connectedCheck = await EnsureInstanceConnectedAsync(instanceId, ct);
-        if (connectedCheck is not null)
+        if (request.ScheduledAt <= DateTimeOffset.UtcNow)
         {
-            return connectedCheck.Value;
+            return AppError.BadRequest(ErrorCodes.MessageInvalid, "Choose a future delivery time.");
+        }
+        if (request.ScheduledAt is null && instance.Status != InstanceStatus.Connected)
+        {
+            return AppError.BadRequest(ErrorCodes.InstanceNotConnected, $"Instance '{instanceId}' is not connected (status: {instance.Status}).");
         }
 
         var candidate = new Message
         {
+            UserId = userId,
             InstanceId = instanceId,
             RemoteJid = request.To,
             MessageType = MessageType.Text,
             Direction = MessageDirection.Outbound,
-            Status = MessageStatus.Pending,
+            NextAttemptAt = request.ScheduledAt?.UtcDateTime,
+            Status = request.ScheduledAt.HasValue ? MessageStatus.Queued : MessageStatus.Pending,
             Body = request.Text
         };
 
-        var message = await PersistOrYieldToRaceWinnerAsync(instanceId, request.ClientMessageId, candidate, ct);
-        if (!ReferenceEquals(message, candidate))
+        var message = await PersistOrYieldToRaceWinnerAsync(userId, instanceId, request.ClientMessageId, candidate, ct);
+        if (request.ScheduledAt.HasValue || !ReferenceEquals(message, candidate))
         {
-            // Lost the race — see PersistOrYieldToRaceWinnerAsync's doc
-            // comment. `message` is someone else's already-persisted (and
-            // possibly already fully sent) row; return it as-is, never
-            // touch the engine for our own candidate, which was never
-            // actually saved.
+            // Scheduled messages belong to the worker. A replay uses its existing row.
             return Result<SendMessageResponse>.Success(
                 new SendMessageResponse(true, message.Id, message.Status.ToString()));
         }
 
         var sendResult = await _engine.SendTextAsync(instanceId, request.To, request.Text, ct);
-        await ApplySendResultAsync(message, sendResult, ct);
+        await ApplySendResultAsync(userId, message, sendResult, ct);
 
         return Result<SendMessageResponse>.Success(new SendMessageResponse(true, message.Id, message.Status.ToString()));
     }
 
     public async Task<Result<SendMessageResponse>> SendMediaAsync(
-        Guid instanceId, SendMediaRequest request, CancellationToken ct) =>
-        await SendMediaLikeAsync(instanceId, request, MessageType.Image, asDocument: false, ct);
+        Guid userId, Guid instanceId, SendMediaRequest request, CancellationToken ct) =>
+        await SendMediaLikeAsync(userId, instanceId, request, MessageType.Image, asDocument: false, ct);
 
     public async Task<Result<SendMessageResponse>> SendDocumentAsync(
-        Guid instanceId, SendMediaRequest request, CancellationToken ct) =>
-        await SendMediaLikeAsync(instanceId, request, MessageType.Document, asDocument: true, ct);
+        Guid userId, Guid instanceId, SendMediaRequest request, CancellationToken ct) =>
+        await SendMediaLikeAsync(userId, instanceId, request, MessageType.Document, asDocument: true, ct);
 
     private async Task<Result<SendMessageResponse>> SendMediaLikeAsync(
-        Guid instanceId, SendMediaRequest request, MessageType messageType, bool asDocument, CancellationToken ct)
+        Guid userId, Guid instanceId, SendMediaRequest request, MessageType messageType, bool asDocument, CancellationToken ct)
     {
         var validation = await _mediaValidator.ValidateAsync(request, ct);
         if (!validation.IsValid)
@@ -144,33 +151,44 @@ public class MessageService : IMessageService
             return AppError.BadRequest(ErrorCodes.MediaInvalid, validation.ToString());
         }
 
-        var replay = await FindIdempotentReplayAsync(instanceId, request.ClientMessageId, ct);
+        var instance = await _instances.GetByIdAsync(userId, instanceId, ct);
+        if (instance is null)
+        {
+            return AppError.NotFound(ErrorCodes.InstanceNotFound, $"Instance '{instanceId}' was not found.");
+        }
+
+        var replay = await FindIdempotentReplayAsync(userId, instanceId, request.ClientMessageId, ct);
         if (replay is not null)
         {
             return Result<SendMessageResponse>.Success(replay);
         }
 
-        var connectedCheck = await EnsureInstanceConnectedAsync(instanceId, ct);
-        if (connectedCheck is not null)
+        if (request.ScheduledAt <= DateTimeOffset.UtcNow)
         {
-            return connectedCheck.Value;
+            return AppError.BadRequest(ErrorCodes.MessageInvalid, "Choose a future delivery time.");
+        }
+        if (request.ScheduledAt is null && instance.Status != InstanceStatus.Connected)
+        {
+            return AppError.BadRequest(ErrorCodes.InstanceNotConnected, $"Instance '{instanceId}' is not connected (status: {instance.Status}).");
         }
 
         var candidate = new Message
         {
+            UserId = userId,
             InstanceId = instanceId,
             RemoteJid = request.To,
             MessageType = messageType,
             Direction = MessageDirection.Outbound,
-            Status = MessageStatus.Pending,
+            NextAttemptAt = request.ScheduledAt?.UtcDateTime,
+            Status = request.ScheduledAt.HasValue ? MessageStatus.Queued : MessageStatus.Pending,
             Body = request.Caption,
             MediaUrl = request.MediaUrl,
             FileName = request.FileName,
             MimeType = request.MimeType
         };
 
-        var message = await PersistOrYieldToRaceWinnerAsync(instanceId, request.ClientMessageId, candidate, ct);
-        if (!ReferenceEquals(message, candidate))
+        var message = await PersistOrYieldToRaceWinnerAsync(userId, instanceId, request.ClientMessageId, candidate, ct);
+        if (request.ScheduledAt.HasValue || !ReferenceEquals(message, candidate))
         {
             return Result<SendMessageResponse>.Success(
                 new SendMessageResponse(true, message.Id, message.Status.ToString()));
@@ -179,23 +197,29 @@ public class MessageService : IMessageService
         var engineRequest = new EngineSendMediaRequest(
             request.To, request.MediaUrl, request.Caption, request.FileName, request.MimeType, asDocument);
         var sendResult = await _engine.SendMediaAsync(instanceId, engineRequest, ct);
-        await ApplySendResultAsync(message, sendResult, ct);
+        await ApplySendResultAsync(userId, message, sendResult, ct);
 
         return Result<SendMessageResponse>.Success(new SendMessageResponse(true, message.Id, message.Status.ToString()));
     }
 
-    public async Task<Result<MessageDto>> GetAsync(Guid messageId, CancellationToken ct)
+    public async Task<Result<MessageDto>> GetAsync(Guid userId, Guid messageId, CancellationToken ct)
     {
-        var message = await _messages.GetByIdAsync(messageId, ct);
+        var message = await _messages.GetByIdAsync(userId, messageId, ct);
         return message is null
             ? AppError.NotFound(ErrorCodes.MessageNotFound, $"Message '{messageId}' was not found.")
             : Result<MessageDto>.Success(ToDto(message));
     }
 
     public async Task<Result<IReadOnlyList<MessageDto>>> GetByInstanceAsync(
-        Guid instanceId, int skip, int take, CancellationToken ct)
+        Guid userId, Guid instanceId, int skip, int take, CancellationToken ct)
     {
-        var messages = await _messages.GetByInstanceAsync(instanceId, skip, take, ct);
+        var instance = await _instances.GetByIdAsync(userId, instanceId, ct);
+        if (instance is null)
+        {
+            return AppError.NotFound(ErrorCodes.InstanceNotFound, $"Instance '{instanceId}' was not found.");
+        }
+
+        var messages = await _messages.GetByInstanceAsync(userId, instanceId, skip, take, ct);
         return Result<IReadOnlyList<MessageDto>>.Success(messages.Select(ToDto).ToList());
     }
 
@@ -203,10 +227,10 @@ public class MessageService : IMessageService
     // claimed (Status was Queued and due) — see IMessageService.RetryPendingAsync's
     // doc comment for why this re-fetches by id rather than taking the
     // worker's already-claimed entity directly.
-    public async Task RetryPendingAsync(Guid messageId, CancellationToken ct)
+    public async Task RetryPendingAsync(Guid userId, Guid messageId, CancellationToken ct)
     {
-        var message = await _messages.GetByIdAsync(messageId, ct);
-        if (message is null)
+        var message = await _messages.GetByIdAsync(userId, messageId, ct);
+        if (message is null || message.Status != MessageStatus.Queued || message.NextAttemptAt > DateTime.UtcNow)
         {
             // Claimed row vanished between the worker's claim and this call
             // (shouldn't happen under normal operation — nothing deletes
@@ -214,8 +238,10 @@ public class MessageService : IMessageService
             return;
         }
 
-        var instance = await _instances.GetByIdAsync(message.InstanceId, ct);
-        if (instance is null || instance.Status != InstanceStatus.Connected)
+        var instance = await _instances.GetByIdAsync(userId, message.InstanceId, ct);
+        // An unattempted scheduled send uses the live engine status, even if the
+        // phone finished pairing after the dashboard was closed.
+        if (instance is null || (message.AttemptCount > 0 && instance.Status != InstanceStatus.Connected))
         {
             // The instance's connectivity may have changed since the
             // original attempt (Step 7) — re-verified here rather than
@@ -227,7 +253,7 @@ public class MessageService : IMessageService
             var reason = instance is null
                 ? "Instance no longer exists."
                 : $"Instance is not connected (status: {instance.Status}).";
-            await ApplySendResultAsync(message, AppError.BadRequest(ErrorCodes.InstanceNotConnected, reason), ct);
+            await ApplySendResultAsync(userId, message, AppError.BadRequest(ErrorCodes.InstanceNotConnected, reason), ct);
             return;
         }
 
@@ -240,21 +266,21 @@ public class MessageService : IMessageService
                     message.MessageType == MessageType.Document),
                 ct);
 
-        await ApplySendResultAsync(message, sendResult, ct);
+        await ApplySendResultAsync(userId, message, sendResult, ct);
     }
 
     // Shared by SendTextAsync/SendMediaLikeAsync: null means "go ahead"
     // (no existing message for this idempotency key), non-null is the
     // already-persisted message's response to return immediately.
     private async Task<SendMessageResponse?> FindIdempotentReplayAsync(
-        Guid instanceId, string? clientMessageId, CancellationToken ct)
+        Guid userId, Guid instanceId, string? clientMessageId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(clientMessageId))
         {
             return null;
         }
 
-        var existing = await _messages.GetByClientMessageIdAsync(instanceId, clientMessageId, ct);
+        var existing = await _messages.GetByClientMessageIdAsync(userId, instanceId, clientMessageId, ct);
         return existing is null ? null : new SendMessageResponse(true, existing.Id, existing.Status.ToString());
     }
 
@@ -267,12 +293,12 @@ public class MessageService : IMessageService
     // message instead, and `candidate` itself was never persisted. Callers
     // distinguish the two outcomes with ReferenceEquals(result, candidate).
     private async Task<Message> PersistOrYieldToRaceWinnerAsync(
-        Guid instanceId, string? clientMessageId, Message candidate, CancellationToken ct)
+        Guid userId, Guid instanceId, string? clientMessageId, Message candidate, CancellationToken ct)
     {
         var key = string.IsNullOrWhiteSpace(clientMessageId) ? null : clientMessageId;
         candidate.ClientMessageId = key;
 
-        if (await _messages.TryAddAsync(candidate, ct))
+        if (await _messages.TryAddAsync(userId, candidate, ct))
         {
             return candidate;
         }
@@ -280,28 +306,8 @@ public class MessageService : IMessageService
         // key can't be null here — TryAddAsync only ever returns false via
         // the ClientMessageId unique constraint, which a null key never
         // triggers (see MessageConfiguration's filtered index).
-        var winner = await _messages.GetByClientMessageIdAsync(instanceId, key!, ct);
+        var winner = await _messages.GetByClientMessageIdAsync(userId, instanceId, key!, ct);
         return winner ?? candidate; // defensive fallback; should be unreachable
-    }
-
-    // Shared by SendTextAsync/SendMediaLikeAsync: null means "go ahead"
-    // (no existing message for this idempotency key), non-null is the
-    // failure to return immediately.
-    private async Task<Result<SendMessageResponse>?> EnsureInstanceConnectedAsync(Guid instanceId, CancellationToken ct)
-    {
-        var instance = await _instances.GetByIdAsync(instanceId, ct);
-        if (instance is null)
-        {
-            return AppError.NotFound(ErrorCodes.InstanceNotFound, $"Instance '{instanceId}' was not found.");
-        }
-
-        if (instance.Status != InstanceStatus.Connected)
-        {
-            return AppError.BadRequest(ErrorCodes.InstanceNotConnected,
-                $"Instance '{instanceId}' is not connected (status: {instance.Status}).");
-        }
-
-        return null;
     }
 
     // Step 4/6 — the single place that decides a message's outcome after
@@ -312,7 +318,7 @@ public class MessageService : IMessageService
     // rule: whatever the outcome, a claim must never be left locked
     // (Step 6's recovery requirement) — clearing it here, unconditionally,
     // is what guarantees that regardless of which branch below runs.
-    private async Task ApplySendResultAsync(Message message, Result<EngineSendResult> sendResult, CancellationToken ct)
+    private async Task ApplySendResultAsync(Guid userId, Message message, Result<EngineSendResult> sendResult, CancellationToken ct)
     {
         message.LockedAt = null;
         message.LockedBy = null;
@@ -356,7 +362,7 @@ public class MessageService : IMessageService
             }
         }
 
-        await _messages.UpdateAsync(message, ct);
+        await _messages.UpdateAsync(userId, message, ct);
 
         // Step 10 — "outgoing message status" is one of the listed event
         // categories; message.sent is the one this synchronous engine can
@@ -369,6 +375,7 @@ public class MessageService : IMessageService
         if (sendResult.IsSuccess)
         {
             await (_webhookService?.DispatchEventAsync(
+                userId,
                 "message.sent",
                 message.InstanceId.ToString(),
                 new

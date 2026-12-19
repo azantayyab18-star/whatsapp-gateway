@@ -5,8 +5,8 @@ namespace WhatsAppGateway.Application.Interfaces;
 
 public interface IApiKeyService
 {
-    // Returns the plaintext key exactly once, in CreateApiKeyResponse.PlaintextKey.
-    Task<Result<CreateApiKeyResponse>> CreateAsync(CreateApiKeyRequest request, CancellationToken ct);
-    Task<Result<bool>> RevokeAsync(Guid apiKeyId, CancellationToken ct);
-    Task<Result<Guid>> ValidateAsync(string presentedKey, CancellationToken ct);
+    Task<Result<CreateApiKeyResponse>> CreateAsync(Guid userId, CreateApiKeyRequest request, CancellationToken ct);
+    Task<Result<IReadOnlyList<ApiKeyDto>>> ListAsync(Guid userId, CancellationToken ct);
+    Task<Result<bool>> RevokeAsync(Guid userId, Guid apiKeyId, CancellationToken ct);
+    Task<Result<ValidatedApiKey>> ValidateAsync(string presentedKey, CancellationToken ct);
 }

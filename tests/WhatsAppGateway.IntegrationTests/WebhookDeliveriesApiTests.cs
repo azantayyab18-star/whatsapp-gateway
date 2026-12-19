@@ -26,14 +26,14 @@ public class WebhookDeliveriesApiTests
         var webhookService = scope.ServiceProvider.GetRequiredService<IWebhookService>();
         var deliveryService = scope.ServiceProvider.GetRequiredService<IWebhookDeliveryService>();
 
-        var webhook = await webhookService.RegisterAsync(
+        var webhook = await webhookService.RegisterAsync(Guid.Empty,
             new RegisterWebhookRequest(
                 "https://bimbo.example.com/webhook", new[] { "message.received" }, "a-secret-at-least-16-chars"),
             default);
 
-        await webhookService.DispatchEventAsync("message.received", "some-instance", new { orderId = 1 }, default);
+        await webhookService.DispatchEventAsync(Guid.Empty, "message.received", "some-instance", new { orderId = 1 }, default);
 
-        var retryable = await deliveryService.GetRetryableAsync(100, default);
+        var retryable = await deliveryService.GetRetryableAsync(Guid.Empty, 100, default);
         return retryable.Value!.First(d => d.WebhookId == webhook.Value!.Id).Id;
     }
 
