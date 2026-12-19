@@ -44,6 +44,7 @@ type RealManager struct {
 	fetcher   *mediaFetcher
 	events    []Event
 	maxEvents int
+	dropped   uint64
 }
 
 type realInstance struct {
@@ -394,18 +395,16 @@ func (m *RealManager) resetSessionLocked(state *realInstance, old session, reaso
 	return nil
 }
 
-func (m *RealManager) DequeueEvents(take int) []Event {
+func (m *RealManager) PeekEvents(take int) []Event {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return peekEvents(m.events, take)
+}
+
+func (m *RealManager) AckEvents(upToID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if take <= 0 || len(m.events) == 0 {
-		return []Event{}
-	}
-	if take > len(m.events) {
-		take = len(m.events)
-	}
-	result := append([]Event(nil), m.events[:take]...)
-	m.events = m.events[take:]
-	return result
+	m.events = ackEvents(m.events, upToID)
 }
 
 // get returns a loaded instance, lazily loading one that exists on disk but
@@ -609,11 +608,7 @@ func (m *RealManager) pushMessageEvent(state *realInstance, sess session, event 
 	if state.session != sess {
 		return
 	}
-	if len(m.events) >= m.maxEvents {
-		log.Printf("event queue full (%d); dropping oldest event. Is the gateway polling /internal/events?", m.maxEvents)
-		m.events = m.events[1:]
-	}
-	m.events = append(m.events, Event{
+	m.events = enqueueEvent(m.events, m.maxEvents, &m.dropped, Event{
 		ID: uuid.NewString(), InstanceID: state.id, Type: "message.received", Payload: payload, OccurredAt: occurredAt,
 	})
 }

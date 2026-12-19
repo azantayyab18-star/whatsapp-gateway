@@ -18,18 +18,6 @@ public interface IWhatsAppEngine
     Task<Result<EngineSendResult>> SendMediaAsync(Guid instanceId, EngineSendMediaRequest request, CancellationToken ct);
     Task<Result<bool>> LogoutAsync(Guid instanceId, CancellationToken ct);
 
-    // Phase 7, Step 10/11 — pull-based read of events the engine has
-    // produced since they were last dequeued (incoming messages today;
-    // the shape supports future event types without an interface change).
-    // Pull, not push, deliberately mirrors GetStatusAsync's existing
-    // pull-on-read design (Phase 6): this simulated engine has no real
-    // background event source to push from, and a push-based callback
-    // would only be meaningful once a real, asynchronously-updating engine
-    // exists behind this interface — noted there as a Phase 7+ item, built
-    // here in the one form the current engine can actually support
-    // honestly. `take` bounds how many events come back in one call; the
-    // engine dequeues (removes) whatever it returns, so a caller must
-    // persist before doing anything it can't afford to lose (see
-    // IEngineEventProcessor).
     Task<Result<IReadOnlyList<EngineEvent>>> GetPendingEventsAsync(int take, CancellationToken ct);
+    Task<Result<bool>> AckEventsAsync(string upToId, CancellationToken ct);
 }

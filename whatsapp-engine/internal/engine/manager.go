@@ -20,6 +20,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"slices"
+
+	"github.com/google/uuid"
 	"sync"
 	"time"
 )
@@ -72,12 +76,8 @@ type Manager struct {
 	mu        sync.Mutex
 	instances map[string]*instanceState
 
-	// Phase 7 — a single, engine-wide FIFO event queue (not per-instance):
-	// GetPendingEventsAsync on the .NET side polls across all instances in
-	// one call, matching how one background worker services every
-	// instance's incoming events, not one worker per instance.
-	events       []Event
-	nextEventSeq uint64
+	events  []Event
+	dropped uint64
 }
 
 func NewManager() *Manager {
@@ -101,9 +101,8 @@ func (m *Manager) pushEvent(instanceID, eventType string, payload any) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.nextEventSeq++
-	m.events = append(m.events, Event{
-		ID:         fmt.Sprintf("evt-%d", m.nextEventSeq),
+	m.events = enqueueEvent(m.events, defaultMaxQueuedEvents, &m.dropped, Event{
+		ID:         uuid.NewString(),
 		InstanceID: instanceID,
 		Type:       eventType,
 		Payload:    body,
@@ -111,33 +110,39 @@ func (m *Manager) pushEvent(instanceID, eventType string, payload any) {
 	})
 }
 
-// DequeueEvents removes and returns up to `take` of the oldest pending
-// events (FIFO). Fetch-and-remove — this simulated engine keeps events
-// in memory only, with no durable/replayable log, so once returned here
-// they're gone from the engine's side. The .NET caller
-// (EngineEventProcessor) is what's responsible for durability: it must
-// persist an event (or discard it deliberately, e.g. unknown instance)
-// before doing anything else, precisely because this call cannot be
-// replayed. That split — this engine handles at-most-once delivery, the
-// .NET side handles at-least-once *processing* via idempotent persistence
-// — mirrors this whole project's existing architecture, where the
-// simulated engine is deliberately not the durable half of the system;
-// Postgres (via Message/WebhookDelivery) is.
-func (m *Manager) DequeueEvents(take int) []Event {
+// PeekEvents returns a copy of the oldest events without removing them.
+func (m *Manager) PeekEvents(take int) []Event {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return peekEvents(m.events, take)
+}
 
-	if take <= 0 || len(m.events) == 0 {
-		return []Event{}
-	}
-	if take > len(m.events) {
-		take = len(m.events)
-	}
+func (m *Manager) AckEvents(upToID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.events = ackEvents(m.events, upToID)
+}
 
-	out := make([]Event, take)
-	copy(out, m.events[:take])
-	m.events = m.events[take:]
-	return out
+func peekEvents(events []Event, take int) []Event {
+	return append([]Event{}, events[:min(max(0, take), len(events))]...)
+}
+
+func ackEvents(events []Event, upToID string) []Event {
+	index := slices.IndexFunc(events, func(e Event) bool { return e.ID == upToID })
+	if index < 0 {
+		return events
+	}
+	clear(events[:index+1])
+	return events[index+1:]
+}
+
+func enqueueEvent(events []Event, limit int, dropped *uint64, event Event) []Event {
+	if len(events) >= limit {
+		*dropped += 1
+		log.Printf("event queue full (%d); dropped oldest event (total dropped: %d)", limit, *dropped)
+		events = slices.Delete(events, 0, 1)
+	}
+	return append(events, event)
 }
 
 // CreateInstance is idempotent: creating an already-known instance is not

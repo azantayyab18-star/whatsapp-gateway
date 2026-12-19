@@ -27,8 +27,11 @@ public class EngineEventProcessorTests
     public EngineEventProcessorTests()
     {
         _instances.Setup(i => i.GetUserIdByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Guid.Empty);
+        var transaction = new Mock<IEngineEventTransaction>();
+        transaction.Setup(t => t.ExecuteAsync(It.IsAny<Func<Task>>(), It.IsAny<CancellationToken>()))
+            .Returns((Func<Task> persist, CancellationToken _) => persist());
         _processor = new EngineEventProcessor(
-            _engine.Object, _instances.Object, _messages.Object, _webhooks.Object, NullLogger<EngineEventProcessor>.Instance);
+            _engine.Object, _instances.Object, _messages.Object, _webhooks.Object, NullLogger<EngineEventProcessor>.Instance, new EngineEventFailures(), transaction.Object);
     }
 
     private static EngineEvent IncomingMessageEvent(Guid instanceId, string messageId, string fromJid = "222@s.whatsapp.net", string text = "hi") =>
@@ -149,7 +152,7 @@ public class EngineEventProcessorTests
     {
         var instance = new Instance { Name = "inst" };
         var badEvent = new EngineEvent("evt-1", instance.Id, "message.received", "{not-valid-json", DateTime.UtcNow);
-        var goodEvent = IncomingMessageEvent(instance.Id, "SIM-2");
+        var goodEvent = IncomingMessageEvent(instance.Id, "SIM-2") with { Id = "evt-good" };
 
         _engine.Setup(e => e.GetPendingEventsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<IReadOnlyList<EngineEvent>>.Success(new List<EngineEvent> { badEvent, goodEvent }));
@@ -160,8 +163,30 @@ public class EngineEventProcessorTests
         var processed = await _processor.ProcessPendingEventsAsync(10, default);
 
         processed.Should().Be(2);
+        _engine.Verify(e => e.AckEventsAsync(goodEvent.Id, default), Times.Once);
         _messages.Verify(m => m.AddAsync(Guid.Empty,
             It.Is<Message>(msg => msg.ExternalMessageId == "SIM-2"), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Failed_head_event_is_retried_before_being_acknowledged_as_poison()
+    {
+        var failed = IncomingMessageEvent(Guid.NewGuid(), "failed");
+        var next = IncomingMessageEvent(Guid.NewGuid(), "next") with { Id = "evt-next" };
+        _engine.Setup(e => e.GetPendingEventsAsync(10, default))
+            .ReturnsAsync(Result<IReadOnlyList<EngineEvent>>.Success(new[] { failed, next }));
+        _instances.Setup(i => i.GetUserIdByIdAsync(failed.InstanceId, default))
+            .ThrowsAsync(new InvalidOperationException("temporary database error"));
+
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.Equal(0, await _processor.ProcessPendingEventsAsync(10, default));
+        }
+        _engine.Verify(e => e.AckEventsAsync(It.IsAny<string>(), default), Times.Never);
+
+        await _processor.ProcessPendingEventsAsync(10, default);
+        _engine.Verify(e => e.AckEventsAsync(failed.Id, default), Times.Once);
+        _instances.Verify(i => i.GetUserIdByIdAsync(next.InstanceId, default), Times.Never);
     }
 
     [Fact]

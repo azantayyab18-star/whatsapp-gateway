@@ -408,4 +408,21 @@ public class MessageRepositoryTests : IAsyncLifetime
 
         claimed.Select(m => m.Id).Should().NotContain(recentlyClaimed.Id);
     }
+    [Fact]
+    public async Task Failed_engine_event_processing_rolls_back_its_message()
+    {
+        var message = NewMessage(MessageStatus.Delivered);
+        message.Direction = MessageDirection.Inbound;
+        var transaction = new EngineEventTransaction(_context);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.ExecuteAsync(async () =>
+        {
+            await _repository.AddAsync(Guid.Empty, message, default);
+            throw new InvalidOperationException("Webhook enqueue failed.");
+        }, default));
+
+        _context.ChangeTracker.Clear();
+        Assert.Null(await _repository.GetByIdAsync(Guid.Empty, message.Id, default));
+    }
+
 }

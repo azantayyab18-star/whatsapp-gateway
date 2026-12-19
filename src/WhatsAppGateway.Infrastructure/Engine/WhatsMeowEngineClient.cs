@@ -108,6 +108,9 @@ public class WhatsMeowEngineClient : IWhatsAppEngine
 
     // ---- shared plumbing ----
 
+    public Task<Result<bool>> AckEventsAsync(string upToId, CancellationToken ct) =>
+        SendAsync(HttpMethod.Post, "/internal/events/ack", new { upToId }, ct);
+
     private async Task<Result<bool>> SendAsync(HttpMethod method, string path, object? body, CancellationToken ct)
     {
         var raw = await SendAndReadRawAsync(method, path, body, ct);

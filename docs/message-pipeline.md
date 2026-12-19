@@ -97,3 +97,5 @@ The worker can be disabled entirely via `BackgroundWorkers:Enabled=false`
 - Inbound message status (delivered/read receipts) is out of scope here —
   see Phase 7's `IEngineEventProcessor` for the existing inbound-event
   pipeline this could eventually extend into.
+
+The engine poller acknowledges an event after successful processing or deliberate discard of an invalid payload or unknown instance. A processing failure stops the batch at that event and retries it next poll. After five failures the poller logs an error and discards the event so later messages can proceed. Inbound external message IDs prevent duplicate message rows on replay.

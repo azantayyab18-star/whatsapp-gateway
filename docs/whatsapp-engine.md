@@ -25,7 +25,8 @@ GET  /internal/instances/{id}/status
 POST /internal/instances/{id}/send-text
 POST /internal/instances/{id}/send-media
 POST /internal/instances/{id}/logout
-GET  /internal/events                                    (Phase 7 event queue)
+GET  /internal/events?take=50                            (peek at oldest events)
+POST /internal/events/ack                                (acknowledge through upToId)
 GET  /internal/health
 ```
 
@@ -42,3 +43,5 @@ QR values are emitted by whatsmeow and are never logged. Pairing completion,
 connection loss, logout, and inbound messages arrive through event handlers.
 The Go event queue remains an internal transport; the .NET application still
 owns durable message persistence, idempotency, and webhook retries.
+
+The gateway polls events in FIFO order and acknowledges the contiguous processed prefix through the last event's ID. Repeated reads return the same unacknowledged events. The queue lives in memory and drops the oldest event at capacity, logging a cumulative drop counter. An engine restart clears the queue.

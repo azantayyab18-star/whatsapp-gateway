@@ -15,7 +15,7 @@
 //	POST /internal/instances/{id}/logout
 //	POST /internal/instances/{id}/simulate-scan             (ENGINE_MODE=simulated only)
 //	POST /internal/instances/{id}/simulate-incoming-message (ENGINE_MODE=simulated only)
-//	GET  /internal/events                                   (Phase 7 — see manager.go's Event/DequeueEvents)
+//	GET  /internal/events                                   (Phase 7 — see manager.go's Event/PeekEvents)
 //	GET  /internal/health
 package api
 
@@ -26,6 +26,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bimbo/whatsapp-engine/internal/engine"
@@ -40,7 +41,8 @@ type manager interface {
 	SendText(string, string, string) (string, error)
 	SendMedia(string, string, *string, *string, *string, *string, bool) (string, error)
 	Logout(string) error
-	DequeueEvents(int) []engine.Event
+	PeekEvents(int) []engine.Event
+	AckEvents(string)
 }
 
 // simulator is implemented only by the simulated engine.Manager. The
@@ -68,6 +70,7 @@ func NewRouter(manager manager) http.Handler {
 		mux.HandleFunc("POST /internal/instances/{id}/simulate-incoming-message", h.simulateIncomingMessage)
 	}
 	mux.HandleFunc("GET /internal/events", h.getEvents)
+	mux.HandleFunc("POST /internal/events/ack", h.ackEvents)
 
 	return mux
 }
@@ -218,10 +221,6 @@ func (h *handler) simulateIncomingMessage(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]string{"status": "queued"})
 }
 
-// getEvents is the Phase 7 pull-based event read WhatsMeowEngineClient's
-// GetPendingEventsAsync calls — see Manager.DequeueEvents for what
-// "pending" and "dequeue" mean here (fetch-and-remove, at-most-once from
-// this engine's side).
 func (h *handler) getEvents(w http.ResponseWriter, r *http.Request) {
 	take := 50
 	if raw := r.URL.Query().Get("take"); raw != "" {
@@ -230,7 +229,7 @@ func (h *handler) getEvents(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	events := h.manager.DequeueEvents(take)
+	events := h.manager.PeekEvents(take)
 	resp := make([]eventResponse, 0, len(events))
 	for _, e := range events {
 		resp = append(resp, eventResponse{
@@ -242,6 +241,21 @@ func (h *handler) getEvents(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (h *handler) ackEvents(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		UpToID string `json:"upToId"`
+	}
+	if !decodeJSON(w, r, &request) {
+		return
+	}
+	if strings.TrimSpace(request.UpToID) == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "upToId is required"})
+		return
+	}
+	h.manager.AckEvents(request.UpToID)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {

@@ -551,7 +551,7 @@ func TestRealManager_InboundMessagesBecomeEvents(t *testing.T) {
 		Message: &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: proto.String("pic")}},
 	})
 
-	evts := m.DequeueEvents(10)
+	evts := m.PeekEvents(10)
 	if len(evts) != 2 {
 		t.Fatalf("got %d events, want 2", len(evts))
 	}
@@ -567,8 +567,9 @@ func TestRealManager_InboundMessagesBecomeEvents(t *testing.T) {
 	if grp.FromJID != group.String() || grp.SenderJID != "923007777777@s.whatsapp.net" || grp.Type != "Image" || grp.Text != "pic" {
 		t.Fatalf("group payload = %+v", grp)
 	}
-	if len(m.DequeueEvents(10)) != 0 {
-		t.Fatal("events must be dequeued exactly once")
+	m.AckEvents(evts[1].ID)
+	if len(m.PeekEvents(10)) != 0 {
+		t.Fatal("acknowledged events must be removed")
 	}
 }
 
@@ -581,7 +582,7 @@ func TestRealManager_EventQueueIsBounded(t *testing.T) {
 			Message: &waE2E.Message{Conversation: proto.String("x")},
 		})
 	}
-	if got := len(m.DequeueEvents(10)); got != 3 {
+	if got := len(m.PeekEvents(10)); got != 3 {
 		t.Fatalf("queue length = %d, want 3", got)
 	}
 }

@@ -177,6 +177,8 @@ if (string.IsNullOrWhiteSpace(apiKeySecret) || Encoding.UTF8.GetByteCount(apiKey
 builder.Services.AddSingleton(new ApiKeyOptions(apiKeySecret));
 builder.Services.AddScoped<IApiKeyService, ApiKeyService>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
+builder.Services.AddSingleton<EngineEventFailures>();
+builder.Services.AddScoped<IEngineEventTransaction, EngineEventTransaction>();
 builder.Services.AddScoped<IEngineEventProcessor, EngineEventProcessor>();
 
 // ---------- Webhook security & delivery (Phase 7) ----------
