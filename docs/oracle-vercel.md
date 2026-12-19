@@ -24,3 +24,5 @@ Register your admin account at the HTTPS gateway URL and grant the role using th
 3. Deploy and open the assigned HTTPS Vercel URL. Register a developer, pair a test phone, and schedule a message to a consenting test recipient. Sign in separately as the admin and confirm the account appears. Share the Vercel URL after those checks.
 
 Vercel Hobby is for personal, non-commercial use and has usage limits. Check eligibility for the intended public service. [Vercel Hobby plan](https://vercel.com/docs/plans/hobby)
+
+The API trusts the immediate proxy hop by default. Configure comma-separated `ForwardedHeaders__KnownNetworks` and `ForwardedHeaders__KnownProxies` in the API environment to match your deployment. The default networks cover typical private Docker networks. Caddy supplies the IP of its direct peer. For traffic routed through Vercel, that peer can be the Vercel proxy, so client IP limits may be shared. Configure each proxy in a trusted chain before increasing `ForwardedHeaders__ForwardLimit`. [ASP.NET Core proxy configuration](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-10.0)

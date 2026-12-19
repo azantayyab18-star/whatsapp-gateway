@@ -33,6 +33,32 @@ public class RateLimitingTests(ApiTestFactory factory)
         Assert.NotEqual(429, (await Send("login", "192.0.2.2")).Response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("172.18.0.4", true)]
+    [InlineData("203.0.113.4", false)]
+    public async Task Forwarded_addresses_partition_limits_only_for_trusted_proxies(string proxy, bool trusted)
+    {
+        async Task<int> Send(string forwarded)
+        {
+            var response = await factory.Server.SendAsync(context =>
+            {
+                context.Connection.RemoteIpAddress = IPAddress.Parse(proxy);
+                context.Request.Method = "POST";
+                context.Request.Path = "/api/v1/auth/register";
+                context.Request.Headers["X-Forwarded-For"] = forwarded;
+                context.Request.Headers["X-Forwarded-Proto"] = "https";
+            });
+            return response.Response.StatusCode;
+        }
+
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.NotEqual(429, await Send("198.51.100.11"));
+        }
+        Assert.Equal(429, await Send("198.51.100.11"));
+        Assert.Equal(!trusted, await Send("198.51.100.12") == 429);
+    }
+
     [Fact]
     public async Task Message_limit_uses_the_account_across_keys_and_tokens()
     {

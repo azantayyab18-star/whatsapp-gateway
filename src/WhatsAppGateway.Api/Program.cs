@@ -1,3 +1,5 @@
+using System.Net;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Text;
@@ -230,6 +232,25 @@ builder.Services.AddAuthentication("Gateway")
     })
     .AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationOptions.SchemeName, null);
 builder.Services.AddAuthorization();
+builder.Services.AddHttpContextAccessor();
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    var section = builder.Configuration.GetSection("ForwardedHeaders");
+    options.ForwardLimit = section.GetValue("ForwardLimit", 1);
+    var networks = section["KnownNetworks"]?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        ?? ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"];
+    foreach (var network in networks)
+    {
+        options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+    }
+
+    var proxies = section["KnownProxies"]?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
+    foreach (var proxy in proxies)
+    {
+        options.KnownProxies.Add(IPAddress.Parse(proxy));
+    }
+});
 builder.AddGatewayRateLimiting();
 
 // ---------- Health checks ----------
@@ -355,8 +376,14 @@ if (args.Length > 0 && args[0] == "create-api-key")
     return;
 }
 
+app.UseForwardedHeaders();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
-app.UseSerilogRequestLogging();
+app.UseSerilogRequestLogging(options =>
+{
+    options.MessageTemplate = "HTTP {RequestMethod} {RequestPath} from {ClientIp} responded {StatusCode} in {Elapsed:0.0000} ms";
+    options.EnrichDiagnosticContext = (diagnostic, context) =>
+        diagnostic.Set("ClientIp", context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+});
 
 if (app.Environment.IsDevelopment())
 {
@@ -364,7 +391,10 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI(o => o.SwaggerEndpoint("/swagger/v1/swagger.json", "WhatsApp Gateway API v1"));
 }
 
-app.UseHttpsRedirection();
+if (app.Configuration.GetValue<int?>("HTTPS_PORT") is > 0)
+{
+    app.UseHttpsRedirection();
+}
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRouting();
