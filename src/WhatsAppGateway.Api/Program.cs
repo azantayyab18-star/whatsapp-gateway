@@ -397,6 +397,7 @@ if (args.Length > 0 && args[0] == "create-api-key")
 }
 
 app.UseForwardedHeaders();
+app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseSerilogRequestLogging(options =>
 {

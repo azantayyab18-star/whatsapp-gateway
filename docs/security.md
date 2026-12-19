@@ -140,3 +140,5 @@ Set `API_KEY_HASH_SECRET` to an independent random secret of at least 32 bytes a
 Open registration returns HTTP 409 for a duplicate email, which can reveal that an account exists. Deployments that need to restrict registration can require an invite.
 
 Access tokens expire within 15 minutes. The API caches account status and role for 30 seconds. Reuse of a refresh token marked as rotated revokes the account's active refresh tokens. Rotation markers are recorded for rotations made after this upgrade.
+
+The API and Vercel dashboard apply browser security headers, including a same-origin content security policy with data images for pairing QR codes. Caddy adds HSTS at the HTTPS entry point. Vercel rewrites API calls under the dashboard origin.
