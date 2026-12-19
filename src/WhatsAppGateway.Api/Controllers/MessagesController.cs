@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.RateLimiting;
+using WhatsAppGateway.Api.Middleware;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WhatsAppGateway.Api.Extensions;
@@ -20,6 +22,7 @@ public class MessagesController : TenantController
 
     /// <summary>Sends text immediately or queues it for the requested delivery time.</summary>
     [HttpPost("instances/{instanceId:guid}/messages/text")]
+    [EnableRateLimiting(GatewayRateLimiting.SendMessage)]
     [ProducesResponseType(typeof(SendMessageResponse), 201)]
     [ProducesResponseType(400)] // invalid request
     [ProducesResponseType(404)] // instance not found
@@ -28,6 +31,7 @@ public class MessagesController : TenantController
 
     /// <summary>Accepts a media (image) message for sending. See SendText for status semantics.</summary>
     [HttpPost("instances/{instanceId:guid}/messages/media")]
+    [EnableRateLimiting(GatewayRateLimiting.SendMessage)]
     [ProducesResponseType(typeof(SendMessageResponse), 201)]
     [ProducesResponseType(400)]
     [ProducesResponseType(404)]
@@ -36,6 +40,7 @@ public class MessagesController : TenantController
 
     /// <summary>Accepts a document message for sending. See SendText for status semantics.</summary>
     [HttpPost("instances/{instanceId:guid}/messages/document")]
+    [EnableRateLimiting(GatewayRateLimiting.SendMessage)]
     [ProducesResponseType(typeof(SendMessageResponse), 201)]
     [ProducesResponseType(400)]
     [ProducesResponseType(404)]

@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -228,6 +230,7 @@ builder.Services.AddAuthentication("Gateway")
     })
     .AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationOptions.SchemeName, null);
 builder.Services.AddAuthorization();
+builder.AddGatewayRateLimiting();
 
 // ---------- Health checks ----------
 // Stale-after thresholds are a multiple of each worker's own configured
@@ -364,6 +367,22 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseRouting();
+app.Use(async (context, next) =>
+{
+    // Only send endpoints need a validated identity before the limiter runs.
+    if (context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == GatewayRateLimiting.SendMessage)
+    {
+        var authentication = await context.AuthenticateAsync();
+        if (authentication.Succeeded)
+        {
+            context.User = authentication.Principal!;
+        }
+    }
+
+    await next(context);
+});
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
