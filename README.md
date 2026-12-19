@@ -31,6 +31,8 @@ For a scheduled send, include a future ISO 8601 `scheduledAt` with a UTC offset,
 
 PostgreSQL persists queued messages. The worker picks them up on its first poll after their due time (five seconds between polls by default). After downtime, it processes overdue messages when the service returns. A disconnected device can cause a send to fail. The history shows its status and error. Delivery timing also depends on queue load and WhatsApp connectivity.
 
+Outbound delivery is at least once. If WhatsApp accepts a message and the API crashes before it saves the result, the recovery worker can retry the message and cause a duplicate. The worker sweeps interrupted pending messages after five minutes by default. Set `MessageWorker__PendingRecoveryMinutes` to change that threshold.
+
 ## Development and deployment
 
 - Run the C# suite with `dotnet test WhatsAppGateway.sln` using .NET 10 and Docker for the integration tests. Run the engine tests from `whatsapp-engine` with `go test ./...`.

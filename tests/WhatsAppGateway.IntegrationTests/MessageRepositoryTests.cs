@@ -55,6 +55,32 @@ public class MessageRepositoryTests : IAsyncLifetime
     };
 
     [Fact]
+    public async Task Recovery_requeues_unattempted_outbound_and_fails_attempted_outbound()
+    {
+        var now = DateTime.UtcNow;
+        var older = now.AddMinutes(-6);
+        var queued = NewMessage(createdAt: older);
+        var failed = NewMessage(createdAt: older);
+        failed.AttemptCount = 1;
+        var inbound = NewMessage(createdAt: older);
+        inbound.Direction = MessageDirection.Inbound;
+        var fresh = NewMessage(createdAt: now);
+        _context.Messages.AddRange(queued, failed, inbound, fresh);
+        await _context.SaveChangesAsync();
+
+        await _repository.RecoverPendingAsync(now, TimeSpan.FromMinutes(5), default);
+        _context.ChangeTracker.Clear();
+        var after = await _context.Messages.Where(m => m.InstanceId == _instance.Id).ToDictionaryAsync(m => m.Id);
+        Assert.Equal(MessageStatus.Queued, after[queued.Id].Status);
+        Assert.NotNull(after[queued.Id].NextAttemptAt);
+        Assert.Equal(MessageStatus.Failed, after[failed.Id].Status);
+        Assert.Contains("interrupted", after[failed.Id].ErrorMessage);
+        Assert.Null(after[failed.Id].NextAttemptAt);
+        Assert.Equal(MessageStatus.Pending, after[inbound.Id].Status);
+        Assert.Equal(MessageStatus.Pending, after[fresh.Id].Status);
+    }
+
+    [Fact]
     public async Task Create_then_retrieve_message()
     {
         var message = NewMessage();

@@ -73,6 +73,21 @@ public class MessageRepository : IMessageRepository
             .Take(take)
             .ToListAsync(ct);
 
+    public async Task<int> RecoverPendingAsync(DateTime nowUtc, TimeSpan pendingAge, CancellationToken ct)
+    {
+        var cutoff = nowUtc - pendingAge;
+        var recovered = await _context.Database.SqlQuery<Guid>($"""
+            UPDATE "Messages"
+            SET "Status" = CASE WHEN "AttemptCount" = 0 THEN 'Queued' ELSE 'Failed' END,
+                "NextAttemptAt" = CASE WHEN "AttemptCount" = 0 THEN {nowUtc} ELSE NULL END,
+                "ErrorMessage" = CASE WHEN "AttemptCount" = 0 THEN NULL ELSE 'Delivery was interrupted before completion.' END,
+                "LockedAt" = NULL, "LockedBy" = NULL
+            WHERE "Status" = 'Pending' AND "Direction" = 'Outbound' AND "CreatedAt" < {cutoff}
+            RETURNING "Id" AS "Value"
+            """).ToListAsync(ct);
+        return recovered.Count;
+    }
+
     public async Task<IReadOnlyList<Message>> ClaimDueForRetryAsync(
         DateTime asOfUtc, int take, string workerId, TimeSpan staleAfter, CancellationToken ct)
     {

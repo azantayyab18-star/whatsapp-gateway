@@ -18,6 +18,7 @@ public interface IMessageRepository
 
     // System-wide queue discovery for background workers. Each returned row
     // carries its UserId, which must scope every subsequent operation.
+    Task<int> RecoverPendingAsync(DateTime nowUtc, TimeSpan pendingAge, CancellationToken ct);
     Task<IReadOnlyList<Message>> ClaimDueForRetryAsync(
         DateTime asOfUtc, int take, string workerId, TimeSpan staleAfter, CancellationToken ct);
 

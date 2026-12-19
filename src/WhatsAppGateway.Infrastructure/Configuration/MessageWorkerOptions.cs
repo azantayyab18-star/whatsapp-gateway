@@ -8,6 +8,7 @@ public class MessageWorkerOptions
 
     public int PollIntervalSeconds { get; set; } = 5;
     public int BatchSize { get; set; } = 20;
+    public int PendingRecoveryMinutes { get; set; } = 5;
 
     // How long a claimed-but-not-completed message stays locked before
     // another poll can reclaim it (Step 6/7 — recovery for a worker that
