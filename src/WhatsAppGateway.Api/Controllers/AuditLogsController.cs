@@ -28,5 +28,5 @@ public class AuditLogsController : TenantController
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<AuditLogDto>), 200)]
     public async Task<IActionResult> GetRecent([FromQuery] int take = 50, CancellationToken ct = default) =>
-        (await _auditLogService.GetRecentAsync(UserId, take, ct)).ToActionResult();
+        (await _auditLogService.GetRecentAsync(UserId, Math.Clamp(take, 1, 200), ct)).ToActionResult();
 }

@@ -25,3 +25,5 @@ Send the dashboard access token or project API key as `Authorization: Bearer <to
 Message submissions count toward the account's daily outbound quota when the gateway creates the message, including scheduled messages. The quota resets at midnight UTC. A submission above the quota returns HTTP 429 with `RATE_LIMITED`. Reusing a message ID through `clientMessageId` leaves the quota unchanged. Creating an instance above the account limit returns HTTP 409 with `INSTANCE_LIMIT_REACHED`. Both quotas apply to administrators.
 
 Request rate limits default to 10 login and refresh attempts per minute per IP, 5 signup attempts per hour per IP, and 30 send requests per minute per account. Keys and access tokens for the same account share the send limit. A request rate limit returns HTTP 429 with `RATE_LIMITED` and a `Retry-After` header in seconds. Configure `PermitLimit` and `WindowSeconds` under `RateLimiting:LoginAndRefresh`, `RateLimiting:Registration` or `RateLimiting:Messages`.
+
+List endpoints that accept `take` clamp it to 1–200 and default to 50. An endpoint with `skip` treats a negative value as zero.

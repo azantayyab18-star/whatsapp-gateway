@@ -52,7 +52,7 @@ public class MessagesController : TenantController
     [ProducesResponseType(typeof(IReadOnlyList<MessageDto>), 200)]
     public async Task<IActionResult> ListByInstance(
         Guid instanceId, [FromQuery] int skip = 0, [FromQuery] int take = 50, CancellationToken ct = default) =>
-        (await _messageService.GetByInstanceAsync(UserId, instanceId, skip, take, ct)).ToActionResult();
+        (await _messageService.GetByInstanceAsync(UserId, instanceId, Math.Max(0, skip), Math.Clamp(take, 1, 200), ct)).ToActionResult();
 
     /// <summary>Retrieves a single message by id.</summary>
     [HttpGet("messages/{messageId:guid}")]

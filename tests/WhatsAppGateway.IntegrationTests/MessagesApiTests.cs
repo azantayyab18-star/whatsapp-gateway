@@ -1,3 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
+using WhatsAppGateway.Domain.Entities;
+using WhatsAppGateway.Infrastructure.Persistence;
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
@@ -85,4 +88,26 @@ public class MessagesApiTests
         var body = await response.Content.ReadFromJsonAsync<Envelope<List<MessageDto>>>();
         body!.Data.Should().BeEmpty();
     }
+    [Theory]
+    [InlineData(-1, -1, 1)]
+    [InlineData(-1, 0, 1)]
+    [InlineData(-1, 100000, 200)]
+    public async Task ListByInstance_clamps_skip_and_take(int skip, int take, int expected)
+    {
+        var (client, _) = await ApiKeyTestHelper.CreateAuthenticatedClientAsync(_factory);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var instanceId = await CreateInstanceAsync(client);
+        db.Messages.AddRange(Enumerable.Range(0, 201).Select(i => new Message
+        {
+            InstanceId = instanceId, RemoteJid = "923001234567", Body = $"Message {i}"
+        }));
+        await db.SaveChangesAsync();
+
+        using var response = await client.GetAsync($"/api/v1/instances/{instanceId}/messages?skip={skip}&take={take}");
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<Envelope<List<MessageDto>>>();
+        Assert.Equal(expected, body!.Data!.Count);
+    }
+
 }

@@ -34,5 +34,5 @@ public class WebhookDeliveriesController : TenantController
     [HttpGet("retryable")]
     [ProducesResponseType(typeof(IReadOnlyList<WebhookDeliveryDto>), 200)]
     public async Task<IActionResult> ListRetryable([FromQuery] int take = 50, CancellationToken ct = default) =>
-        (await _deliveryService.GetRetryableAsync(UserId, take, ct)).ToActionResult();
+        (await _deliveryService.GetRetryableAsync(UserId, Math.Clamp(take, 1, 200), ct)).ToActionResult();
 }
