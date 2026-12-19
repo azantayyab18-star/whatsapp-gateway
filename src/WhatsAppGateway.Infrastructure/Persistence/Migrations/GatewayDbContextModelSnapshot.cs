@@ -369,8 +369,7 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("SecretHash")
                         .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
+                        .HasColumnType("text");
 
                     b.Property<string>("Url")
                         .IsRequired()

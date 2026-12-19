@@ -40,29 +40,18 @@ throws immediately the first time a webhook is registered or a delivery is
 signed — a fail-fast, rather than silently running unencrypted or with a
 guessable key.
 
-**Key rotation.** Rotating this key invalidates every *previously stored*
-webhook secret — they can no longer be decrypted with the new key. There
-is no re-encryption/versioning mechanism yet (out of Phase 7's scope); a
-rotation today means every existing webhook must be re-registered with a
-fresh secret after the key changes. A future phase could add key
-versioning (storing which key version encrypted each secret) if rotation
-without re-registration becomes a real requirement.
+**Key rotation.** New ciphertext includes a key ID prefix, such as `v1:`. The active key ID defaults to `v1` and can be set with `WebhookSecurity__CurrentKeyId`. Deploy the new key and ID alongside the old key in `WebhookSecurity__PreviousKeys__v1`. Unprefixed secrets use the current key by default. Set `WebhookSecurity__LegacyKeyId=v1` if unprefixed secrets still use the old key. Pass these variables to the API process or add them to the Compose environment.
 
-## Webhook delivery signing (Phase 7)
+Apply migrations, stop the previous API, and run the API container with `rotate-webhook-secrets` using the new configuration. The command rewrites stale ciphertext in one transaction. Start the API with the new configuration and remove the previous key from active configuration once rotation is complete. Retain earlier keys with backups that still use them.
 
-Every outgoing delivery (`HttpWebhookDeliverySender`) is signed with
-HMAC-SHA256 over the exact request body bytes, using the webhook's
-decrypted secret as the HMAC key:
+## Webhook delivery signing
 
-- `X-Webhook-Signature: sha256=<hex-encoded HMAC-SHA256 of the body>`
-- `X-Webhook-Event: <event type>`, e.g. `message.received`
-- `X-Webhook-Delivery: <WebhookDelivery id>` — stable across retries of the
-  *same* delivery attempt sequence, so a subscriber can de-duplicate
-  retried attempts on their own end if they choose to.
+- `X-Webhook-Timestamp` contains Unix seconds.
+- `X-Webhook-Signature` contains `sha256=` followed by the hex HMAC-SHA256 of `{timestamp}.{body}` using the raw request body bytes.
+- `X-Webhook-Signature-Legacy` carries the body-only signature for one release.
+- `X-Webhook-Event` names the event and `X-Webhook-Delivery` identifies the delivery across retries.
 
-A subscriber verifies authenticity by recomputing the same HMAC over the
-raw body they received, using the secret they were given at registration
-time, and comparing it to the header — never comparing secrets directly.
+Subscribers should reject timestamps more than five minutes from their clock, compare signatures in constant time, and deduplicate accepted requests by delivery ID. Verify the timestamped signature when both signatures are present.
 
 ## SSRF protection for webhook URLs (Phase 7)
 
@@ -112,14 +101,7 @@ becomes claimable again automatically — no manual intervention or
 
 ## What's not covered yet
 
-- Webhook secret key rotation/versioning (see above).
-- Replay protection beyond the signature itself (no timestamp/nonce
-  freshness window yet — a captured, valid signed request could in
-  principle be replayed to the subscriber's endpoint within its own
-  processing window; the subscriber's own idempotency handling via
-  `X-Webhook-Delivery` is the current mitigation).
-- Rate limiting, request size limits, and secure headers/CORS remain as
-  listed in the "Planned controls" note above — unchanged by Phase 7.
+Search and reporting for abuse across deployments, and shared request quotas across replicated gateways.
 
 ## WhatsApp engine sessions
 

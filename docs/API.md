@@ -27,3 +27,5 @@ Message submissions count toward the account's daily outbound quota when the gat
 Request rate limits default to 10 login and refresh attempts per minute per IP, 5 signup attempts per hour per IP, and 30 send requests per minute per account. Keys and access tokens for the same account share the send limit. A request rate limit returns HTTP 429 with `RATE_LIMITED` and a `Retry-After` header in seconds. Configure `PermitLimit` and `WindowSeconds` under `RateLimiting:LoginAndRefresh`, `RateLimiting:Registration` or `RateLimiting:Messages`.
 
 List endpoints that accept `take` clamp it to 1–200 and default to 50. An endpoint with `skip` treats a negative value as zero.
+
+Webhooks include `X-Webhook-Timestamp` in Unix seconds, `X-Webhook-Event` and `X-Webhook-Delivery`. Verify `X-Webhook-Signature` as the hex HMAC-SHA256 of the timestamp, a period, and the raw request body. Reject timestamps more than five minutes from your clock and deduplicate using the delivery ID. `X-Webhook-Signature-Legacy` provides the body-only signature for one release.

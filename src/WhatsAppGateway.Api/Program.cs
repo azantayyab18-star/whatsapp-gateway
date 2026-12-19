@@ -74,7 +74,8 @@ if (string.IsNullOrWhiteSpace(webhookEncryptionKey))
 {
     webhookEncryptionKey = Environment.GetEnvironmentVariable("WEBHOOK_SECRET_ENCRYPTION_KEY");
 }
-builder.Services.Configure<WebhookSecurityOptions>(o => o.EncryptionKeyBase64 = webhookEncryptionKey);
+builder.Services.Configure<WebhookSecurityOptions>(builder.Configuration.GetSection(WebhookSecurityOptions.SectionName));
+builder.Services.PostConfigure<WebhookSecurityOptions>(o => o.EncryptionKeyBase64 = webhookEncryptionKey);
 builder.Services.Configure<WebhookWorkerOptions>(
     builder.Configuration.GetSection(WebhookWorkerOptions.SectionName));
 builder.Services.Configure<EngineEventWorkerOptions>(
@@ -183,7 +184,8 @@ builder.Services.AddScoped<IEngineEventTransaction, EngineEventTransaction>();
 builder.Services.AddScoped<IEngineEventProcessor, EngineEventProcessor>();
 
 // ---------- Webhook security & delivery (Phase 7) ----------
-builder.Services.AddSingleton<IWebhookSecretProtector, AesGcmWebhookSecretProtector>();
+builder.Services.AddSingleton<AesGcmWebhookSecretProtector>();
+builder.Services.AddSingleton<IWebhookSecretProtector>(sp => sp.GetRequiredService<AesGcmWebhookSecretProtector>());
 // Own typed HttpClient, deliberately separate from WhatsMeowEngineClient's —
 // these calls go to arbitrary third-party subscriber URLs, not the trusted
 // internal engine. No BaseAddress (target URL varies per webhook); a fixed
@@ -362,6 +364,25 @@ if (migrateOnly || app.Configuration.GetValue<bool>("Database:MigrateOnStartup")
 }
 
 if (migrateOnly) return;
+
+if (args.FirstOrDefault() == "rotate-webhook-secrets")
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+    var protector = scope.ServiceProvider.GetRequiredService<AesGcmWebhookSecretProtector>();
+    await using var transaction = await db.Database.BeginTransactionAsync();
+    var hooks = await db.Webhooks.FromSqlRaw("""SELECT * FROM "Webhooks" FOR UPDATE""").ToListAsync();
+    var rotated = 0;
+    foreach (var hook in hooks.Where(hook => protector.NeedsRotation(hook.SecretHash)))
+    {
+        hook.SecretHash = protector.Protect(protector.Unprotect(hook.SecretHash));
+        rotated++;
+    }
+    await db.SaveChangesAsync();
+    await transaction.CommitAsync();
+    Console.WriteLine($"Re-encrypted {rotated} webhook secrets.");
+    return;
+}
 
 if (args.FirstOrDefault() == "promote-admin")
 {

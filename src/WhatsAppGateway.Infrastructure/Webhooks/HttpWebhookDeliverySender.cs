@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -53,7 +54,10 @@ public class HttpWebhookDeliverySender : IWebhookDeliverySender
         // retried attempts on their own end (Step 9).
         request.Headers.TryAddWithoutValidation("X-Webhook-Event", eventType);
         request.Headers.TryAddWithoutValidation("X-Webhook-Delivery", eventId);
-        request.Headers.TryAddWithoutValidation("X-Webhook-Signature", $"sha256={Sign(secret, payloadJson)}");
+        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        request.Headers.TryAddWithoutValidation("X-Webhook-Timestamp", timestamp);
+        request.Headers.TryAddWithoutValidation("X-Webhook-Signature", $"sha256={Sign(secret, timestamp + "." + payloadJson)}");
+        request.Headers.TryAddWithoutValidation("X-Webhook-Signature-Legacy", $"sha256={Sign(secret, payloadJson)}");
 
         HttpResponseMessage response;
         try

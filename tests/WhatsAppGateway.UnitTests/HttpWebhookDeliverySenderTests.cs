@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Net;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -56,7 +58,13 @@ public class HttpWebhookDeliverySenderTests
         handler.LastRequest!.Headers.GetValues("X-Webhook-Event").Should().ContainSingle().Which.Should().Be("message.received");
         handler.LastRequest.Headers.GetValues("X-Webhook-Delivery").Should().ContainSingle().Which.Should().Be("delivery-1");
         var signature = handler.LastRequest.Headers.GetValues("X-Webhook-Signature").Should().ContainSingle().Subject;
-        signature.Should().StartWith("sha256=");
+        var timestamp = handler.LastRequest.Headers.GetValues("X-Webhook-Timestamp").Single();
+        var sentAt = DateTimeOffset.FromUnixTimeSeconds(long.Parse(timestamp));
+        Assert.InRange(sentAt, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow);
+        string Expected(string body) => "sha256=" + Convert.ToHexString(HMACSHA256.HashData(
+            Encoding.UTF8.GetBytes("s3cr3t-at-least-16-chars"), Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
+        Assert.Equal(Expected(timestamp + "." + handler.LastRequestBody), signature);
+        Assert.Equal(Expected(handler.LastRequestBody!), handler.LastRequest.Headers.GetValues("X-Webhook-Signature-Legacy").Single());
         signature.Length.Should().Be("sha256=".Length + 64, "HMAC-SHA256 hex-encoded is 64 chars");
     }
 

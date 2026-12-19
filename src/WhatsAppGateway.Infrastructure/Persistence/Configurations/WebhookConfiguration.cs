@@ -20,7 +20,7 @@ public class WebhookConfiguration : IEntityTypeConfiguration<Webhook>
         // every event name subscribed at once, with margin.
         builder.Property(w => w.Events).IsRequired().HasMaxLength(500);
 
-        builder.Property(w => w.SecretHash).IsRequired().HasMaxLength(256);
+        builder.Property(w => w.SecretHash).IsRequired();
         builder.Property(w => w.IsActive).IsRequired();
 
         builder.Property(w => w.CreatedAt).IsRequired().HasColumnType("timestamp with time zone");
