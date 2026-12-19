@@ -44,16 +44,9 @@ public class InstanceService : IInstanceService
             return AppError.BadRequest(ErrorCodes.ValidationFailed, validation.ToString());
         }
 
-        if (await _repository.ExistsByNameAsync(userId, request.Name, ct))
-        {
-            return AppError.Conflict(ErrorCodes.InstanceAlreadyExists,
-                $"An instance named '{request.Name}' already exists.");
-        }
-
         var instance = new Instance { UserId = userId, Name = request.Name };
-        await _repository.AddAsync(userId, instance, ct);
-
-        return Result<InstanceDto>.Success(ToDto(instance));
+        var result = await _repository.CreateWithinLimitAsync(userId, instance, ct);
+        return result.IsSuccess ? Result<InstanceDto>.Success(ToDto(instance)) : result.Error!;
     }
 
     public async Task<Result<IReadOnlyList<InstanceDto>>> ListAsync(Guid userId, CancellationToken ct)

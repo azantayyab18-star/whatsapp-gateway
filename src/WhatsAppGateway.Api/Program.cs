@@ -203,7 +203,12 @@ if (string.IsNullOrWhiteSpace(secret) || Encoding.UTF8.GetByteCount(secret) < 32
 }
 var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
 builder.Services.AddSingleton(signingKey);
-builder.Services.AddSingleton(builder.Configuration.GetSection("Auth").Get<AuthOptions>() ?? new AuthOptions());
+var auth = builder.Configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>() ?? new AuthOptions();
+if (builder.Environment.IsProduction() && string.IsNullOrWhiteSpace(auth.InviteCode) && !auth.AllowOpenRegistration)
+{
+    throw new InvalidOperationException("Set Auth:InviteCode or explicitly enable Auth:AllowOpenRegistration in Production.");
+}
+builder.Services.AddSingleton(auth);
 builder.Services.AddSingleton<IAuthTokenService, SessionTokens>();
 builder.Services.AddSingleton<IPasswordHashingService, AspNetIdentityPasswordHashingService>();
 builder.Services.AddScoped<IAuthService, AuthService>();

@@ -2,6 +2,7 @@ namespace WhatsAppGateway.Application.Common;
 
 public static class ErrorCodes
 {
+    public const string InstanceLimitReached = "INSTANCE_LIMIT_REACHED";
     public const string InstanceNotFound = "INSTANCE_NOT_FOUND";
     public const string InstanceNotConnected = "INSTANCE_NOT_CONNECTED";
     public const string InstanceAlreadyExists = "INSTANCE_ALREADY_EXISTS";

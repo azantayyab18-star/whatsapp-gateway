@@ -70,14 +70,9 @@ public class MessageService : IMessageService
     // (Status=Queued) for MessageProcessingWorker to pick up later — see
     // ApplySendResultAsync.
     //
-    // Idempotency (Step 2): if request.ClientMessageId is supplied and
-    // matches a message already persisted for this instance, that existing
-    // message is returned as-is and nothing is sent again — checked before
-    // the connectivity check, since a replay's correctness must not depend
-    // on the instance's *current* connection state (see the inline comment
-    // below). Race-safety against two concurrent identical requests comes
-    // from the database's unique constraint via TryAddAsync, not from this
-    // check alone.
+    // Look up replays before checking connectivity so callers can retrieve a
+    // prior result when the instance is offline. The repository also checks
+    // inside the quota transaction to handle concurrent submissions.
     public async Task<Result<SendMessageResponse>> SendTextAsync(
         Guid userId, Guid instanceId, SendTextRequest request, CancellationToken ct)
     {
@@ -111,6 +106,7 @@ public class MessageService : IMessageService
         var candidate = new Message
         {
             UserId = userId,
+            ClientMessageId = string.IsNullOrWhiteSpace(request.ClientMessageId) ? null : request.ClientMessageId,
             InstanceId = instanceId,
             RemoteJid = request.To,
             MessageType = MessageType.Text,
@@ -120,7 +116,13 @@ public class MessageService : IMessageService
             Body = request.Text
         };
 
-        var message = await PersistOrYieldToRaceWinnerAsync(userId, instanceId, request.ClientMessageId, candidate, ct);
+        var saved = await _messages.AddOutboundWithinLimitAsync(userId, candidate, ct);
+        if (!saved.IsSuccess)
+        {
+            return saved.Error!;
+        }
+
+        var message = saved.Value!;
         if (request.ScheduledAt.HasValue || !ReferenceEquals(message, candidate))
         {
             // Scheduled messages belong to the worker. A replay uses its existing row.
@@ -175,6 +177,7 @@ public class MessageService : IMessageService
         var candidate = new Message
         {
             UserId = userId,
+            ClientMessageId = string.IsNullOrWhiteSpace(request.ClientMessageId) ? null : request.ClientMessageId,
             InstanceId = instanceId,
             RemoteJid = request.To,
             MessageType = messageType,
@@ -187,7 +190,13 @@ public class MessageService : IMessageService
             MimeType = request.MimeType
         };
 
-        var message = await PersistOrYieldToRaceWinnerAsync(userId, instanceId, request.ClientMessageId, candidate, ct);
+        var saved = await _messages.AddOutboundWithinLimitAsync(userId, candidate, ct);
+        if (!saved.IsSuccess)
+        {
+            return saved.Error!;
+        }
+
+        var message = saved.Value!;
         if (request.ScheduledAt.HasValue || !ReferenceEquals(message, candidate))
         {
             return Result<SendMessageResponse>.Success(
@@ -282,32 +291,6 @@ public class MessageService : IMessageService
 
         var existing = await _messages.GetByClientMessageIdAsync(userId, instanceId, clientMessageId, ct);
         return existing is null ? null : new SendMessageResponse(true, existing.Id, existing.Status.ToString());
-    }
-
-    // Shared by SendTextAsync/SendMediaLikeAsync, called only once
-    // FindIdempotentReplayAsync has already confirmed this isn't a replay
-    // of an existing message. Persists `candidate`, unless a concurrent
-    // request carrying the identical idempotency key wins the race between
-    // that check and this insert (Step 2's "concurrent duplicate requests
-    // must also be safe") — in which case this returns THAT winning
-    // message instead, and `candidate` itself was never persisted. Callers
-    // distinguish the two outcomes with ReferenceEquals(result, candidate).
-    private async Task<Message> PersistOrYieldToRaceWinnerAsync(
-        Guid userId, Guid instanceId, string? clientMessageId, Message candidate, CancellationToken ct)
-    {
-        var key = string.IsNullOrWhiteSpace(clientMessageId) ? null : clientMessageId;
-        candidate.ClientMessageId = key;
-
-        if (await _messages.TryAddAsync(userId, candidate, ct))
-        {
-            return candidate;
-        }
-
-        // key can't be null here — TryAddAsync only ever returns false via
-        // the ClientMessageId unique constraint, which a null key never
-        // triggers (see MessageConfiguration's filtered index).
-        var winner = await _messages.GetByClientMessageIdAsync(userId, instanceId, key!, ct);
-        return winner ?? candidate; // defensive fallback; should be unreachable
     }
 
     // Step 4/6 — the single place that decides a message's outcome after

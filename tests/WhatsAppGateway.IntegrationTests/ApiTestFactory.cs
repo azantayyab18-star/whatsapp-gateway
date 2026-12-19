@@ -77,6 +77,8 @@ public class ApiTestFactory : WebApplicationFactory<Program>, IAsyncLifetime
         using var scope = Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
         await context.Database.MigrateAsync();
+        await context.Users.Where(u => u.Id == Guid.Empty)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.MaxInstances, 100));
     }
 
     async Task IAsyncLifetime.DisposeAsync()

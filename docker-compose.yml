@@ -53,6 +53,7 @@ services:
       # Apply pending EF Core migrations when the API starts (local/dev convenience).
       Database__MigrateOnStartup: "true"
       Auth__InviteCode: ${GATEWAY_INVITE_CODE:-}
+      Auth__AllowOpenRegistration: ${GATEWAY_ALLOW_OPEN_REGISTRATION:-false}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       API_KEY_HASH_SECRET: ${API_KEY_HASH_SECRET:?API_KEY_HASH_SECRET is required}
       # Phase 7 — AES-256-GCM key used to encrypt webhook secrets at rest

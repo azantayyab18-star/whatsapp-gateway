@@ -1,3 +1,4 @@
+using WhatsAppGateway.Application.Common;
 using WhatsAppGateway.Domain.Entities;
 using WhatsAppGateway.Domain.Enums;
 
@@ -20,6 +21,7 @@ public interface IMessageRepository
     Task<IReadOnlyList<Message>> ClaimDueForRetryAsync(
         DateTime asOfUtc, int take, string workerId, TimeSpan staleAfter, CancellationToken ct);
 
+    Task<Result<Message>> AddOutboundWithinLimitAsync(Guid userId, Message message, CancellationToken ct);
     Task AddAsync(Guid userId, Message message, CancellationToken ct);
     Task<bool> TryAddAsync(Guid userId, Message message, CancellationToken ct);
     Task UpdateAsync(Guid userId, Message message, CancellationToken ct);

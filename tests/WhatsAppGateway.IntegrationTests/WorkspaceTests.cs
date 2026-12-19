@@ -62,6 +62,34 @@ public class WorkspaceTests(ApiTestFactory factory)
     }
 
     [Fact]
+    public async Task Quotas_apply_to_concurrent_creates_and_allow_message_replays()
+    {
+        using var client = factory.CreateClient();
+        var owner = await Register(client);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        await db.Users.Where(u => u.Id == owner.User.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.DailyMessageLimit, 1));
+
+        var instances = await Task.WhenAll(
+            client.PostAsJsonAsync("/api/v1/instances", new { name = "first" }),
+            client.PostAsJsonAsync("/api/v1/instances", new { name = "second" }));
+        var created = Assert.Single(instances, r => r.StatusCode == HttpStatusCode.Created);
+        var limited = Assert.Single(instances, r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Contains("INSTANCE_LIMIT_REACHED", await limited.Content.ReadAsStringAsync());
+        var instance = (await created.Content.ReadFromJsonAsync<Envelope<InstanceDto>>())!.Data;
+
+        var path = $"instances/{instance.Id}/messages/text";
+        var request = new SendTextRequest("923001234567", "scheduled", "original", DateTimeOffset.UtcNow.AddHours(1));
+        var message = await Post<SendMessageResponse>(client, path, request);
+        Assert.Equal(message.MessageId, (await Post<SendMessageResponse>(client, path, request)).MessageId);
+        using var denied = await client.PostAsJsonAsync($"/api/v1/instances/{instance.Id}/messages/media",
+            new { to = "923001234567", mediaUrl = "https://example.org/image.jpg", scheduledAt = request.ScheduledAt });
+        Assert.Equal(HttpStatusCode.TooManyRequests, denied.StatusCode);
+        Assert.Contains("RATE_LIMITED", await denied.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Admin_and_developer_use_same_login_and_only_admin_can_list_accounts()
     {
         using var client = factory.CreateClient();

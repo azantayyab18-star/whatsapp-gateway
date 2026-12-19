@@ -53,7 +53,7 @@ public class AuthService : IAuthService
             return AppError.BadRequest(ErrorCodes.ValidationFailed, validation.ToString());
         }
 
-        if (!string.IsNullOrEmpty(_options.InviteCode) && !SecretEquals(request.InviteCode ?? string.Empty, _options.InviteCode))
+        if (!string.IsNullOrWhiteSpace(_options.InviteCode) && !SecretEquals(request.InviteCode ?? string.Empty, _options.InviteCode))
         {
             return AppError.BadRequest(ErrorCodes.InvalidInviteCode, "A valid invite code is required.");
         }

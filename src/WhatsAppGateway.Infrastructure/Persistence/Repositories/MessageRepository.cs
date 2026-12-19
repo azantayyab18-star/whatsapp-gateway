@@ -1,3 +1,4 @@
+using WhatsAppGateway.Application.Common;
 using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -109,6 +110,40 @@ public class MessageRepository : IMessageRepository
         }
 
         return claimed;
+    }
+
+    public async Task<Result<Message>> AddOutboundWithinLimitAsync(Guid userId, Message message, CancellationToken ct)
+    {
+        await using var transaction = await _context.Database.BeginTransactionAsync(ct);
+        var user = await _context.Users
+            .FromSqlInterpolated($"""SELECT * FROM "Users" WHERE "Id" = {userId} FOR UPDATE""")
+            .AsNoTracking().SingleOrDefaultAsync(ct);
+        if (user is null || !user.IsActive)
+        {
+            return AppError.Unauthorized("The account is unavailable.");
+        }
+
+        if (message.ClientMessageId is { } key)
+        {
+            var existing = await GetByClientMessageIdAsync(userId, message.InstanceId, key, ct);
+            if (existing is not null)
+            {
+                return Result<Message>.Success(existing);
+            }
+        }
+
+        message.CreatedAt = DateTime.UtcNow;
+        var today = message.CreatedAt.Date;
+        var count = await _context.Messages.CountAsync(m =>
+            m.UserId == userId && m.Direction == MessageDirection.Outbound && m.CreatedAt >= today, ct);
+        if (count >= user.DailyMessageLimit)
+        {
+            return AppError.RateLimited("The account has reached its daily message limit.");
+        }
+
+        await AddAsync(userId, message, ct);
+        await transaction.CommitAsync(ct);
+        return Result<Message>.Success(message);
     }
 
     public async Task AddAsync(Guid userId, Message message, CancellationToken ct)

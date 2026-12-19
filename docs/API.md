@@ -21,3 +21,5 @@ The base path is `/api/v1`. Successful requests return `{"success":true,"data":.
 | GET /messages/{id} | Read an individual message, including status, errorMessage and nextAttemptAt. |
 
 Send the dashboard access token or project API key as `Authorization: Bearer <token>` to workspace endpoints. All resource access uses the credential owner's workspace. Recipients use international digits without a leading plus sign. Supply an optional future `scheduledAt` (ISO 8601, with UTC offset) to queue either text or media. A repeated `clientMessageId` within the same instance returns the original message.
+
+Message submissions count toward the account's daily outbound quota when the gateway creates the message, including scheduled messages. The quota resets at midnight UTC. A submission above the quota returns HTTP 429 with `RATE_LIMITED`. Reusing a message ID through `clientMessageId` leaves the quota unchanged. Creating an instance above the account limit returns HTTP 409 with `INSTANCE_LIMIT_REACHED`. Both quotas apply to administrators.
