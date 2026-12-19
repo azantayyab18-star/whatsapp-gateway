@@ -340,15 +340,15 @@ builder.Services.AddSwaggerGen(options =>
 var app = builder.Build();
 
 // ---------- Database migrations / bootstrap ----------
-// Database:MigrateOnStartup (env Database__MigrateOnStartup=true) applies
-// pending EF migrations before serving traffic: on in docker-compose for
-// local/dev use, off by default so tests and production deploys keep
-// running migrations as an explicit step.
-if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+// Production runs migrations as a separate deployment step.
+var migrateOnly = args.FirstOrDefault() == "migrate-database";
+if (migrateOnly || app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
     using var scope = app.Services.CreateScope();
     await scope.ServiceProvider.GetRequiredService<GatewayDbContext>().Database.MigrateAsync();
 }
+
+if (migrateOnly) return;
 
 if (args.FirstOrDefault() == "promote-admin")
 {
