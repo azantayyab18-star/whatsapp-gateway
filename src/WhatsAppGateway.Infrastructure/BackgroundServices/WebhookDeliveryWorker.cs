@@ -125,7 +125,7 @@ public class WebhookDeliveryWorker : BackgroundService
     {
         try
         {
-            var webhook = await webhooks.GetByIdAsync(delivery.WebhookId, ct);
+            var webhook = await webhooks.GetByIdAsync(delivery.UserId, delivery.WebhookId, ct);
             if (webhook is null || !webhook.IsActive)
             {
                 // Subscriber was deleted/disabled after this delivery was
@@ -134,7 +134,7 @@ public class WebhookDeliveryWorker : BackgroundService
                 // immediately rather than retrying forever against a
                 // webhook that no longer exists or is turned off.
                 await deliveryService.RecordAttemptResultAsync(
-                    delivery.Id,
+                    delivery.UserId, delivery.Id,
                     new RecordDeliveryAttemptRequest(false, null, "Webhook no longer active.", IsTransient: false),
                     ct);
                 return;
@@ -153,7 +153,7 @@ public class WebhookDeliveryWorker : BackgroundService
                     "Could not decrypt secret for webhook {WebhookId} — cannot sign delivery {DeliveryId}",
                     webhook.Id, delivery.Id);
                 await deliveryService.RecordAttemptResultAsync(
-                    delivery.Id,
+                    delivery.UserId, delivery.Id,
                     new RecordDeliveryAttemptRequest(
                         false, null, "Webhook secret could not be decrypted.", IsTransient: false),
                     ct);
@@ -164,7 +164,7 @@ public class WebhookDeliveryWorker : BackgroundService
                 webhook.Url, secret, delivery.EventId, delivery.EventType, delivery.Payload, ct);
 
             await deliveryService.RecordAttemptResultAsync(
-                delivery.Id,
+                delivery.UserId, delivery.Id,
                 new RecordDeliveryAttemptRequest(attempt.Success, attempt.HttpStatus, attempt.ErrorMessage, attempt.IsTransient),
                 ct);
 
@@ -193,7 +193,7 @@ public class WebhookDeliveryWorker : BackgroundService
             // (Step 13).
             _logger.LogError(ex, "Unexpected error processing webhook delivery {DeliveryId}", delivery.Id);
             await deliveryService.RecordAttemptResultAsync(
-                delivery.Id,
+                delivery.UserId, delivery.Id,
                 new RecordDeliveryAttemptRequest(false, null, "Unexpected worker error.", IsTransient: true),
                 ct);
         }

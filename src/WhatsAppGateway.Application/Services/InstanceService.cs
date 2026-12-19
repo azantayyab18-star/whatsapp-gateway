@@ -36,7 +36,7 @@ public class InstanceService : IInstanceService
         _webhookService = webhookService;
     }
 
-    public async Task<Result<InstanceDto>> CreateAsync(CreateInstanceRequest request, CancellationToken ct)
+    public async Task<Result<InstanceDto>> CreateAsync(Guid userId, CreateInstanceRequest request, CancellationToken ct)
     {
         var validation = await _createValidator.ValidateAsync(request, ct);
         if (!validation.IsValid)
@@ -44,35 +44,35 @@ public class InstanceService : IInstanceService
             return AppError.BadRequest(ErrorCodes.ValidationFailed, validation.ToString());
         }
 
-        if (await _repository.ExistsByNameAsync(request.Name, ct))
+        if (await _repository.ExistsByNameAsync(userId, request.Name, ct))
         {
             return AppError.Conflict(ErrorCodes.InstanceAlreadyExists,
                 $"An instance named '{request.Name}' already exists.");
         }
 
-        var instance = new Instance { Name = request.Name };
-        await _repository.AddAsync(instance, ct);
+        var instance = new Instance { UserId = userId, Name = request.Name };
+        await _repository.AddAsync(userId, instance, ct);
 
         return Result<InstanceDto>.Success(ToDto(instance));
     }
 
-    public async Task<Result<IReadOnlyList<InstanceDto>>> ListAsync(CancellationToken ct)
+    public async Task<Result<IReadOnlyList<InstanceDto>>> ListAsync(Guid userId, CancellationToken ct)
     {
-        var instances = await _repository.GetAllAsync(ct);
+        var instances = await _repository.GetAllAsync(userId, ct);
         return Result<IReadOnlyList<InstanceDto>>.Success(instances.Select(ToDto).ToList());
     }
 
-    public async Task<Result<InstanceDto>> GetAsync(Guid instanceId, CancellationToken ct)
+    public async Task<Result<InstanceDto>> GetAsync(Guid userId, Guid instanceId, CancellationToken ct)
     {
-        var instance = await _repository.GetByIdAsync(instanceId, ct);
+        var instance = await _repository.GetByIdAsync(userId, instanceId, ct);
         return instance is null
             ? AppError.NotFound(ErrorCodes.InstanceNotFound, $"Instance '{instanceId}' was not found.")
             : Result<InstanceDto>.Success(ToDto(instance));
     }
 
-    public async Task<Result<bool>> DeleteAsync(Guid instanceId, CancellationToken ct)
+    public async Task<Result<bool>> DeleteAsync(Guid userId, Guid instanceId, CancellationToken ct)
     {
-        var deleted = await _repository.DeleteAsync(instanceId, ct);
+        var deleted = await _repository.DeleteAsync(userId, instanceId, ct);
         return deleted
             ? Result<bool>.Success(true)
             : AppError.NotFound(ErrorCodes.InstanceNotFound, $"Instance '{instanceId}' was not found.");
@@ -86,9 +86,9 @@ public class InstanceService : IInstanceService
     // rather than left silently unchanged, so GetStatusAsync reflects
     // reality either way.
 
-    public async Task<Result<bool>> ConnectAsync(Guid instanceId, CancellationToken ct)
+    public async Task<Result<bool>> ConnectAsync(Guid userId, Guid instanceId, CancellationToken ct)
     {
-        var instance = await _repository.GetByIdAsync(instanceId, ct);
+        var instance = await _repository.GetByIdAsync(userId, instanceId, ct);
         if (instance is null)
         {
             return AppError.NotFound(ErrorCodes.InstanceNotFound, $"Instance '{instanceId}' was not found.");
@@ -99,13 +99,13 @@ public class InstanceService : IInstanceService
         var created = await _engine.CreateInstanceAsync(instanceId, ct);
         if (!created.IsSuccess)
         {
-            return await MarkErrorAsync(instance, created.Error!.Message, ct);
+            return await MarkErrorAsync(userId, instance, created.Error!.Message, ct);
         }
 
         var connected = await _engine.ConnectAsync(instanceId, ct);
         if (!connected.IsSuccess)
         {
-            return await MarkErrorAsync(instance, connected.Error!.Message, ct);
+            return await MarkErrorAsync(userId, instance, connected.Error!.Message, ct);
         }
 
         // Connecting, not Connected: the engine has started pairing, not
@@ -113,14 +113,14 @@ public class InstanceService : IInstanceService
         // Connected transition once the engine reports it.
         instance.Status = InstanceStatus.Connecting;
         instance.LastError = null;
-        await _repository.UpdateAsync(instance, ct);
+        await _repository.UpdateAsync(userId, instance, ct);
 
         return Result<bool>.Success(true);
     }
 
-    public async Task<Result<QrDto>> GetQrAsync(Guid instanceId, CancellationToken ct)
+    public async Task<Result<QrDto>> GetQrAsync(Guid userId, Guid instanceId, CancellationToken ct)
     {
-        var instance = await _repository.GetByIdAsync(instanceId, ct);
+        var instance = await _repository.GetByIdAsync(userId, instanceId, ct);
         if (instance is null)
         {
             return AppError.NotFound(ErrorCodes.InstanceNotFound, $"Instance '{instanceId}' was not found.");
@@ -148,15 +148,15 @@ public class InstanceService : IInstanceService
         if (instance.Status != InstanceStatus.QrRequired)
         {
             instance.Status = InstanceStatus.QrRequired;
-            await _repository.UpdateAsync(instance, ct);
+            await _repository.UpdateAsync(userId, instance, ct);
         }
 
         return Result<QrDto>.Success(new QrDto(qr.Value.QrCode, qr.Value.ExpiresAt, qr.Value.QrImage));
     }
 
-    public async Task<Result<bool>> LogoutAsync(Guid instanceId, CancellationToken ct)
+    public async Task<Result<bool>> LogoutAsync(Guid userId, Guid instanceId, CancellationToken ct)
     {
-        var instance = await _repository.GetByIdAsync(instanceId, ct);
+        var instance = await _repository.GetByIdAsync(userId, instanceId, ct);
         if (instance is null)
         {
             return AppError.NotFound(ErrorCodes.InstanceNotFound, $"Instance '{instanceId}' was not found.");
@@ -170,15 +170,15 @@ public class InstanceService : IInstanceService
 
         instance.Status = InstanceStatus.LoggedOut;
         instance.LastDisconnectedAt = DateTime.UtcNow;
-        await _repository.UpdateAsync(instance, ct);
-        await DispatchInstanceEventAsync("instance.logged_out", instance, ct);
+        await _repository.UpdateAsync(userId, instance, ct);
+        await DispatchInstanceEventAsync(userId, "instance.logged_out", instance, ct);
 
         return Result<bool>.Success(true);
     }
 
-    public async Task<Result<InstanceStatusDto>> GetStatusAsync(Guid instanceId, CancellationToken ct)
+    public async Task<Result<InstanceStatusDto>> GetStatusAsync(Guid userId, Guid instanceId, CancellationToken ct)
     {
-        var instance = await _repository.GetByIdAsync(instanceId, ct);
+        var instance = await _repository.GetByIdAsync(userId, instanceId, ct);
         if (instance is null)
         {
             return AppError.NotFound(ErrorCodes.InstanceNotFound, $"Instance '{instanceId}' was not found.");
@@ -206,7 +206,7 @@ public class InstanceService : IInstanceService
                     instance.LastConnectedAt = DateTime.UtcNow;
                 }
 
-                await _repository.UpdateAsync(instance, ct);
+                await _repository.UpdateAsync(userId, instance, ct);
 
                 // Step 10 — dispatch only on an actual status *transition*
                 // detected by this sync, not on every poll: GetStatusAsync
@@ -226,7 +226,7 @@ public class InstanceService : IInstanceService
                     };
                     if (eventType is not null)
                     {
-                        await DispatchInstanceEventAsync(eventType, instance, ct);
+                        await DispatchInstanceEventAsync(userId, eventType, instance, ct);
                     }
                 }
             }
@@ -255,8 +255,8 @@ public class InstanceService : IInstanceService
         {
             instance.Status = InstanceStatus.Disconnected;
             instance.LastDisconnectedAt = DateTime.UtcNow;
-            await _repository.UpdateAsync(instance, ct);
-            await DispatchInstanceEventAsync("instance.disconnected", instance, ct);
+            await _repository.UpdateAsync(userId, instance, ct);
+            await DispatchInstanceEventAsync(userId, "instance.disconnected", instance, ct);
         }
         // Any other engine-call failure here (timeout, connection refused,
         // 5xx/WhatsAppEngineUnavailable) still leaves the database exactly
@@ -269,12 +269,13 @@ public class InstanceService : IInstanceService
             instance.Id, instance.Status.ToString(), instance.PhoneNumber, instance.LastConnectedAt));
     }
 
-    private async Task<Result<bool>> MarkErrorAsync(Instance instance, string errorMessage, CancellationToken ct)
+    private async Task<Result<bool>> MarkErrorAsync(
+        Guid userId, Instance instance, string errorMessage, CancellationToken ct)
     {
         instance.Status = InstanceStatus.Error;
         instance.LastError = errorMessage;
-        await _repository.UpdateAsync(instance, ct);
-        await DispatchInstanceEventAsync("instance.error", instance, ct);
+        await _repository.UpdateAsync(userId, instance, ct);
+        await DispatchInstanceEventAsync(userId, "instance.error", instance, ct);
         return AppError.ServiceUnavailable(ErrorCodes.WhatsAppEngineUnavailable, errorMessage);
     }
 
@@ -283,8 +284,9 @@ public class InstanceService : IInstanceService
     // WebhookDelivery rows (Step 8/9); it never performs the outbound HTTP
     // call itself, so this can't turn an instance-lifecycle operation into
     // one that's slow or fails because of a subscriber's endpoint.
-    private Task DispatchInstanceEventAsync(string eventType, Instance instance, CancellationToken ct) =>
+    private Task DispatchInstanceEventAsync(Guid userId, string eventType, Instance instance, CancellationToken ct) =>
         _webhookService?.DispatchEventAsync(
+            userId,
             eventType,
             instance.Id.ToString(),
             new

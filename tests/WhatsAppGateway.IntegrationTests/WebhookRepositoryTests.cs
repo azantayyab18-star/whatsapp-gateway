@@ -43,9 +43,9 @@ public class WebhookRepositoryTests : IAsyncLifetime
     public async Task Create_then_retrieve_webhook()
     {
         var webhook = NewWebhook();
-        await _repository.AddAsync(webhook, default);
+        await _repository.AddAsync(Guid.Empty, webhook, default);
 
-        var retrieved = await _repository.GetByIdAsync(webhook.Id, default);
+        var retrieved = await _repository.GetByIdAsync(Guid.Empty, webhook.Id, default);
 
         retrieved.Should().NotBeNull();
         retrieved!.Url.Should().Be(webhook.Url);
@@ -56,10 +56,10 @@ public class WebhookRepositoryTests : IAsyncLifetime
     {
         var active = NewWebhook(isActive: true);
         var inactive = NewWebhook(isActive: false);
-        await _repository.AddAsync(active, default);
-        await _repository.AddAsync(inactive, default);
+        await _repository.AddAsync(Guid.Empty, active, default);
+        await _repository.AddAsync(Guid.Empty, inactive, default);
 
-        var result = await _repository.GetActiveAsync(default);
+        var result = await _repository.GetActiveAsync(Guid.Empty, default);
 
         result.Should().Contain(w => w.Id == active.Id);
         result.Should().NotContain(w => w.Id == inactive.Id);
@@ -69,12 +69,12 @@ public class WebhookRepositoryTests : IAsyncLifetime
     public async Task Update_persists_changes()
     {
         var webhook = NewWebhook(isActive: true);
-        await _repository.AddAsync(webhook, default);
+        await _repository.AddAsync(Guid.Empty, webhook, default);
 
         webhook.IsActive = false;
-        await _repository.UpdateAsync(webhook, default);
+        await _repository.UpdateAsync(Guid.Empty, webhook, default);
 
-        var retrieved = await _repository.GetByIdAsync(webhook.Id, default);
+        var retrieved = await _repository.GetByIdAsync(Guid.Empty, webhook.Id, default);
         retrieved!.IsActive.Should().BeFalse();
     }
 
@@ -82,11 +82,11 @@ public class WebhookRepositoryTests : IAsyncLifetime
     public async Task Delete_removes_the_webhook()
     {
         var webhook = NewWebhook();
-        await _repository.AddAsync(webhook, default);
+        await _repository.AddAsync(Guid.Empty, webhook, default);
 
-        var deleted = await _repository.DeleteAsync(webhook.Id, default);
+        var deleted = await _repository.DeleteAsync(Guid.Empty, webhook.Id, default);
 
         deleted.Should().BeTrue();
-        (await _repository.GetByIdAsync(webhook.Id, default)).Should().BeNull();
+        (await _repository.GetByIdAsync(Guid.Empty, webhook.Id, default)).Should().BeNull();
     }
 }

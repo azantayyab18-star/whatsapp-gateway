@@ -56,7 +56,7 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
             return AuthenticateResult.Fail("Invalid, revoked, or expired API key.");
         }
 
-        var claims = new[] { new Claim(ClaimTypes.NameIdentifier, result.Value.ToString()) };
+        var claims = new[] { new Claim(ClaimTypes.NameIdentifier, result.Value!.UserId.ToString()) };
         var identity = new ClaimsIdentity(claims, ApiKeyAuthenticationOptions.SchemeName);
         var principal = new ClaimsPrincipal(identity);
         var ticket = new AuthenticationTicket(principal, ApiKeyAuthenticationOptions.SchemeName);

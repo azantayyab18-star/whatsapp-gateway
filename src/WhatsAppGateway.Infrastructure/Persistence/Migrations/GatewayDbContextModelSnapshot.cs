@@ -51,9 +51,14 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("RevokedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("KeyPrefix");
+
+                    b.HasIndex("UserId");
 
                     b.ToTable("ApiKeys", (string)null);
                 });
@@ -78,11 +83,16 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
                     b.Property<string>("Details")
                         .HasColumnType("text");
 
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Action");
 
                     b.HasIndex("CreatedAt");
+
+                    b.HasIndex("UserId");
 
                     b.ToTable("AuditLogs", (string)null);
                 });
@@ -126,9 +136,14 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("Name")
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("UserId", "Name")
                         .IsUnique();
 
                     b.ToTable("Instances", (string)null);
@@ -215,10 +230,15 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ExternalMessageId")
                         .HasFilter("\"ExternalMessageId\" IS NOT NULL");
+
+                    b.HasIndex("UserId");
 
                     b.HasIndex("InstanceId", "ClientMessageId")
                         .IsUnique()
@@ -229,6 +249,99 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
                     b.HasIndex("Status", "NextAttemptAt", "LockedAt");
 
                     b.ToTable("Messages", (string)null);
+                });
+
+            modelBuilder.Entity("WhatsAppGateway.Domain.Entities.RefreshToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("RefreshTokens", (string)null);
+                });
+
+            modelBuilder.Entity("WhatsAppGateway.Domain.Entities.User", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DailyMessageLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(100);
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsAdmin")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsEmailVerified")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("LastLoginAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("MaxInstances")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<string>("NormalizedEmail")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Email")
+                        .IsUnique();
+
+                    b.HasIndex("NormalizedEmail")
+                        .IsUnique();
+
+                    b.ToTable("Users", (string)null);
                 });
 
             modelBuilder.Entity("WhatsAppGateway.Domain.Entities.Webhook", b =>
@@ -257,9 +370,14 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
 
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("IsActive");
+
+                    b.HasIndex("UserId");
 
                     b.ToTable("Webhooks", (string)null);
                 });
@@ -312,6 +430,9 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
                     b.Property<bool>("Success")
                         .HasColumnType("boolean");
 
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("WebhookId")
                         .HasColumnType("uuid");
 
@@ -323,7 +444,42 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Success", "NextAttemptAt", "LockedAt");
 
+                    b.HasIndex("UserId", "Success", "NextAttemptAt");
+
                     b.ToTable("WebhookDeliveries", (string)null);
+                });
+
+            modelBuilder.Entity("WhatsAppGateway.Domain.Entities.ApiKey", b =>
+                {
+                    b.HasOne("WhatsAppGateway.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("WhatsAppGateway.Domain.Entities.AuditLog", b =>
+                {
+                    b.HasOne("WhatsAppGateway.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("WhatsAppGateway.Domain.Entities.Instance", b =>
+                {
+                    b.HasOne("WhatsAppGateway.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("WhatsAppGateway.Domain.Entities.Message", b =>
@@ -334,16 +490,54 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("WhatsAppGateway.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.Navigation("Instance");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("WhatsAppGateway.Domain.Entities.RefreshToken", b =>
+                {
+                    b.HasOne("WhatsAppGateway.Domain.Entities.User", "User")
+                        .WithMany("RefreshTokens")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("WhatsAppGateway.Domain.Entities.Webhook", b =>
+                {
+                    b.HasOne("WhatsAppGateway.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("WhatsAppGateway.Domain.Entities.WebhookDelivery", b =>
                 {
+                    b.HasOne("WhatsAppGateway.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("WhatsAppGateway.Domain.Entities.Webhook", "Webhook")
                         .WithMany("Deliveries")
                         .HasForeignKey("WebhookId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("User");
 
                     b.Navigation("Webhook");
                 });
@@ -351,6 +545,11 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("WhatsAppGateway.Domain.Entities.Instance", b =>
                 {
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("WhatsAppGateway.Domain.Entities.User", b =>
+                {
+                    b.Navigation("RefreshTokens");
                 });
 
             modelBuilder.Entity("WhatsAppGateway.Domain.Entities.Webhook", b =>

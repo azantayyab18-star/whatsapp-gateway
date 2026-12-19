@@ -15,7 +15,7 @@ namespace WhatsAppGateway.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/v1/audit-logs")]
-public class AuditLogsController : ControllerBase
+public class AuditLogsController : TenantController
 {
     private readonly IAuditLogService _auditLogService;
 
@@ -28,5 +28,5 @@ public class AuditLogsController : ControllerBase
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<AuditLogDto>), 200)]
     public async Task<IActionResult> GetRecent([FromQuery] int take = 50, CancellationToken ct = default) =>
-        (await _auditLogService.GetRecentAsync(take, ct)).ToActionResult();
+        (await _auditLogService.GetRecentAsync(UserId, take, ct)).ToActionResult();
 }

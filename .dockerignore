@@ -1,0 +1,13 @@
+.git
+.env
+**/bin
+**/obj
+**/node_modules
+dashboard/dist
+.run
+whatsapp-engine/data
+.aws
+.agents
+.codex
+.vercel
+src/WhatsAppGateway.Api/wwwroot

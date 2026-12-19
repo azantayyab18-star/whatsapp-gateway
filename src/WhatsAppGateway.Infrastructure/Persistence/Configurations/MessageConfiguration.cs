@@ -51,6 +51,7 @@ public class MessageConfiguration : IEntityTypeConfiguration<Message>
         // index's leftmost column also serves as the FK index for
         // InstanceId, so no separate single-column index is added.
         builder.HasIndex(m => new { m.InstanceId, m.CreatedAt });
+        builder.HasIndex(m => m.UserId);
 
         // Queue/worker read (GetByStatusAsync) is served by the composite
         // (Status, NextAttemptAt, LockedAt) index below, whose leftmost
@@ -83,6 +84,11 @@ public class MessageConfiguration : IEntityTypeConfiguration<Message>
         builder.HasOne(m => m.Instance)
             .WithMany(i => i.Messages)
             .HasForeignKey(m => m.InstanceId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne(m => m.User)
+            .WithMany()
+            .HasForeignKey(m => m.UserId)
             .OnDelete(DeleteBehavior.Cascade);
     }
 }

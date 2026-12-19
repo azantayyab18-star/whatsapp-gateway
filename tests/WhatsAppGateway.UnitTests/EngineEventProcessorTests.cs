@@ -26,6 +26,7 @@ public class EngineEventProcessorTests
 
     public EngineEventProcessorTests()
     {
+        _instances.Setup(i => i.GetUserIdByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Guid.Empty);
         _processor = new EngineEventProcessor(
             _engine.Object, _instances.Object, _messages.Object, _webhooks.Object, NullLogger<EngineEventProcessor>.Instance);
     }
@@ -43,15 +44,15 @@ public class EngineEventProcessorTests
 
         _engine.Setup(e => e.GetPendingEventsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<IReadOnlyList<EngineEvent>>.Success(new List<EngineEvent> { evt }));
-        _instances.Setup(i => i.GetByIdAsync(instance.Id, It.IsAny<CancellationToken>())).ReturnsAsync(instance);
-        _messages.Setup(m => m.GetByExternalMessageIdAsync("SIM-1", It.IsAny<CancellationToken>()))
+        _instances.Setup(i => i.GetByIdAsync(Guid.Empty, instance.Id, It.IsAny<CancellationToken>())).ReturnsAsync(instance);
+        _messages.Setup(m => m.GetByExternalMessageIdAsync(Guid.Empty, instance.Id, "SIM-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync((Message?)null);
 
         var callOrder = new List<string>();
-        _messages.Setup(m => m.AddAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()))
+        _messages.Setup(m => m.AddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()))
             .Callback(() => callOrder.Add("persist"))
             .Returns(Task.CompletedTask);
-        _webhooks.Setup(w => w.DispatchEventAsync(
+        _webhooks.Setup(w => w.DispatchEventAsync(Guid.Empty,
                 "message.received", instance.Id.ToString(), It.IsAny<object>(), It.IsAny<CancellationToken>()))
             .Callback(() => callOrder.Add("dispatch"))
             .Returns(Task.CompletedTask);
@@ -60,7 +61,7 @@ public class EngineEventProcessorTests
 
         processed.Should().Be(1);
         callOrder.Should().Equal("persist", "dispatch");
-        _messages.Verify(m => m.AddAsync(
+        _messages.Verify(m => m.AddAsync(Guid.Empty,
             It.Is<Message>(msg =>
                 msg.InstanceId == instance.Id &&
                 msg.RemoteJid == "222@s.whatsapp.net" &&
@@ -76,7 +77,7 @@ public class EngineEventProcessorTests
         var evt = IncomingMessageEvent(Guid.NewGuid(), "SIM-1");
         _engine.Setup(e => e.GetPendingEventsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<IReadOnlyList<EngineEvent>>.Success(new List<EngineEvent> { evt }));
-        _instances.Setup(i => i.GetByIdAsync(evt.InstanceId, It.IsAny<CancellationToken>())).ReturnsAsync((Instance?)null);
+        _instances.Setup(i => i.GetByIdAsync(Guid.Empty, evt.InstanceId, It.IsAny<CancellationToken>())).ReturnsAsync((Instance?)null);
 
         var processed = await _processor.ProcessPendingEventsAsync(10, default);
 
@@ -85,8 +86,8 @@ public class EngineEventProcessorTests
         // no message written and no webhook fired for data that can't be
         // attributed to a real instance.
         processed.Should().Be(1);
-        _messages.Verify(m => m.AddAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
-        _webhooks.Verify(w => w.DispatchEventAsync(
+        _messages.Verify(m => m.AddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
+        _webhooks.Verify(w => w.DispatchEventAsync(Guid.Empty,
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -98,16 +99,16 @@ public class EngineEventProcessorTests
 
         _engine.Setup(e => e.GetPendingEventsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<IReadOnlyList<EngineEvent>>.Success(new List<EngineEvent> { evt }));
-        _instances.Setup(i => i.GetByIdAsync(instance.Id, It.IsAny<CancellationToken>())).ReturnsAsync(instance);
+        _instances.Setup(i => i.GetByIdAsync(Guid.Empty, instance.Id, It.IsAny<CancellationToken>())).ReturnsAsync(instance);
         // Already persisted from an earlier poll/attempt.
-        _messages.Setup(m => m.GetByExternalMessageIdAsync("SIM-1", It.IsAny<CancellationToken>()))
+        _messages.Setup(m => m.GetByExternalMessageIdAsync(Guid.Empty, instance.Id, "SIM-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Message { InstanceId = instance.Id, ExternalMessageId = "SIM-1" });
 
         var processed = await _processor.ProcessPendingEventsAsync(10, default);
 
         processed.Should().Be(1);
-        _messages.Verify(m => m.AddAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
-        _webhooks.Verify(w => w.DispatchEventAsync(
+        _messages.Verify(m => m.AddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
+        _webhooks.Verify(w => w.DispatchEventAsync(Guid.Empty,
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -119,12 +120,12 @@ public class EngineEventProcessorTests
 
         _engine.Setup(e => e.GetPendingEventsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<IReadOnlyList<EngineEvent>>.Success(new List<EngineEvent> { evt }));
-        _instances.Setup(i => i.GetByIdAsync(instance.Id, It.IsAny<CancellationToken>())).ReturnsAsync(instance);
+        _instances.Setup(i => i.GetByIdAsync(Guid.Empty, instance.Id, It.IsAny<CancellationToken>())).ReturnsAsync(instance);
 
         var processed = await _processor.ProcessPendingEventsAsync(10, default);
 
         processed.Should().Be(1, "the malformed event was still handled — deliberately discarded, not silently lost or crashed on");
-        _messages.Verify(m => m.AddAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
+        _messages.Verify(m => m.AddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -135,12 +136,12 @@ public class EngineEventProcessorTests
 
         _engine.Setup(e => e.GetPendingEventsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<IReadOnlyList<EngineEvent>>.Success(new List<EngineEvent> { evt }));
-        _instances.Setup(i => i.GetByIdAsync(instance.Id, It.IsAny<CancellationToken>())).ReturnsAsync(instance);
+        _instances.Setup(i => i.GetByIdAsync(Guid.Empty, instance.Id, It.IsAny<CancellationToken>())).ReturnsAsync(instance);
 
         var processed = await _processor.ProcessPendingEventsAsync(10, default);
 
         processed.Should().Be(1);
-        _messages.Verify(m => m.AddAsync(It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
+        _messages.Verify(m => m.AddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -152,14 +153,14 @@ public class EngineEventProcessorTests
 
         _engine.Setup(e => e.GetPendingEventsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<IReadOnlyList<EngineEvent>>.Success(new List<EngineEvent> { badEvent, goodEvent }));
-        _instances.Setup(i => i.GetByIdAsync(instance.Id, It.IsAny<CancellationToken>())).ReturnsAsync(instance);
-        _messages.Setup(m => m.GetByExternalMessageIdAsync("SIM-2", It.IsAny<CancellationToken>()))
+        _instances.Setup(i => i.GetByIdAsync(Guid.Empty, instance.Id, It.IsAny<CancellationToken>())).ReturnsAsync(instance);
+        _messages.Setup(m => m.GetByExternalMessageIdAsync(Guid.Empty, instance.Id, "SIM-2", It.IsAny<CancellationToken>()))
             .ReturnsAsync((Message?)null);
 
         var processed = await _processor.ProcessPendingEventsAsync(10, default);
 
         processed.Should().Be(2);
-        _messages.Verify(m => m.AddAsync(
+        _messages.Verify(m => m.AddAsync(Guid.Empty,
             It.Is<Message>(msg => msg.ExternalMessageId == "SIM-2"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -173,6 +174,6 @@ public class EngineEventProcessorTests
         var processed = await _processor.ProcessPendingEventsAsync(10, default);
 
         processed.Should().Be(0);
-        _instances.Verify(i => i.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _instances.Verify(i => i.GetByIdAsync(Guid.Empty, It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

@@ -1,3 +1,7 @@
+using System.Text;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using WhatsAppGateway.Application.Configuration;
 using System.Reflection;
 using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -174,7 +178,7 @@ builder.Services.AddSingleton<IWebhookSecretProtector, AesGcmWebhookSecretProtec
 builder.Services.AddHttpClient<IWebhookDeliverySender, HttpWebhookDeliverySender>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(10);
-});
+}).ConfigurePrimaryHttpMessageHandler(PublicWebhookTransport.Create);
 
 // ---------- Background workers (Phase 7) ----------
 // An explicit off switch (default on) rather than only relying on removing
@@ -191,12 +195,32 @@ if (backgroundWorkersEnabled)
 }
 
 // ---------- Authentication / Authorization ----------
-// Standard ASP.NET Core authentication-scheme registration — none existed
-// before Phase 5. All validity logic lives in ApiKeyService (Phase 4); this
-// handler only calls it. No roles/policies: every protected endpoint just
-// requires a valid, non-revoked, non-expired API key — nothing in the
-// current domain model calls for anything more granular than that.
-builder.Services.AddAuthentication(ApiKeyAuthenticationOptions.SchemeName)
+var secret = builder.Configuration["JWT_SECRET"];
+if (string.IsNullOrWhiteSpace(secret) || Encoding.UTF8.GetByteCount(secret) < 32 ||
+    secret == "replace-with-a-long-random-string")
+{
+    throw new InvalidOperationException("Set JWT_SECRET to a random secret of at least 32 bytes.");
+}
+var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
+builder.Services.AddSingleton(signingKey);
+builder.Services.AddSingleton(builder.Configuration.GetSection("Auth").Get<AuthOptions>() ?? new AuthOptions());
+builder.Services.AddSingleton<IAuthTokenService, SessionTokens>();
+builder.Services.AddSingleton<IPasswordHashingService, AspNetIdentityPasswordHashingService>();
+builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IUserRepository, UserRepository>();
+builder.Services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
+
+builder.Services.AddAuthentication("Gateway")
+    .AddPolicyScheme("Gateway", null, options => options.ForwardDefaultSelector = context =>
+        context.Request.Headers.Authorization.ToString().Count(c => c == '.') == 2
+            ? JwtBearerDefaults.AuthenticationScheme : ApiKeyAuthenticationOptions.SchemeName)
+    .AddJwtBearer(options => options.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidIssuer = SessionTokens.Issuer, ValidAudience = SessionTokens.Issuer,
+        IssuerSigningKey = signingKey, ValidateIssuerSigningKey = true,
+        ValidateLifetime = true, ClockSkew = TimeSpan.FromSeconds(10),
+        ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 }
+    })
     .AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationOptions.SchemeName, null);
 builder.Services.AddAuthorization();
 
@@ -247,7 +271,7 @@ builder.Services.AddSwaggerGen(options =>
     {
         Title = "WhatsApp Gateway API",
         Version = "v1",
-        Description = "Private, self-hosted WhatsApp gateway for Bimbo — transactional messaging (order confirmations, rider updates, OTPs)."
+        Description = "Self-hosted WhatsApp gateway for developer testing."
     });
 
     options.AddSecurityDefinition("ApiKey", new OpenApiSecurityScheme
@@ -290,17 +314,26 @@ if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
     await scope.ServiceProvider.GetRequiredService<GatewayDbContext>().Database.MigrateAsync();
 }
 
-// `create-api-key [name]` (e.g. `docker compose run --rm api create-api-key admin`)
-// mints an API key, prints the plaintext once, and exits without serving.
-// This closes the bootstrap gap noted in ApiKeysController: key management
-// requires a key, so the very first one has to come from the host itself.
+if (args.FirstOrDefault() == "promote-admin")
+{
+    if (args.Length != 2) throw new ArgumentException("Usage: promote-admin <registered email>");
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+    var email = args[1].Trim().ToUpperInvariant();
+    var updated = await db.Users.Where(u => u.NormalizedEmail == email && u.IsActive)
+        .ExecuteUpdateAsync(update => update.SetProperty(u => u.IsAdmin, true));
+    Console.WriteLine(updated == 1 ? "Admin access granted. Sign in again." : "Account not found.");
+    Environment.ExitCode = updated == 1 ? 0 : 1;
+    return;
+}
+
 if (args.Length > 0 && args[0] == "create-api-key")
 {
     using var scope = app.Services.CreateScope();
     await scope.ServiceProvider.GetRequiredService<GatewayDbContext>().Database.MigrateAsync();
     var keyName = args.Length > 1 ? args[1] : "bootstrap";
     var created = await scope.ServiceProvider.GetRequiredService<IApiKeyService>()
-        .CreateAsync(new CreateApiKeyRequest(keyName, null), CancellationToken.None);
+        .CreateAsync(Guid.Empty, new CreateApiKeyRequest(keyName, null), CancellationToken.None);
     if (created.IsSuccess)
     {
         Console.WriteLine($"API key '{created.Value!.Name}' created. Store it now; it is not shown again:");
@@ -324,6 +357,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseDefaultFiles();
+app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
 

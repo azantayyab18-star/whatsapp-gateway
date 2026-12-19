@@ -14,43 +14,49 @@ public class InstanceRepository : IInstanceRepository
         _context = context;
     }
 
-    public Task<Instance?> GetByIdAsync(Guid id, CancellationToken ct) =>
-        _context.Instances.FirstOrDefaultAsync(i => i.Id == id, ct);
+    public Task<Instance?> GetByIdAsync(Guid userId, Guid id, CancellationToken ct) =>
+        _context.Instances.FirstOrDefaultAsync(i => i.Id == id && i.UserId == userId, ct);
 
-    public Task<Instance?> GetByNameAsync(string name, CancellationToken ct) =>
-        _context.Instances.FirstOrDefaultAsync(i => i.Name == name, ct);
+    public Task<Instance?> GetByNameAsync(Guid userId, string name, CancellationToken ct) =>
+        _context.Instances.FirstOrDefaultAsync(i => i.UserId == userId && i.Name == name, ct);
 
-    public async Task<IReadOnlyList<Instance>> GetAllAsync(CancellationToken ct) =>
+    public async Task<IReadOnlyList<Instance>> GetAllAsync(Guid userId, CancellationToken ct) =>
         await _context.Instances
             .AsNoTracking()
+            .Where(i => i.UserId == userId)
             .OrderBy(i => i.Name)
             .ToListAsync(ct);
 
-    public async Task<IReadOnlyList<Instance>> GetActiveAsync(CancellationToken ct) =>
+    public async Task<IReadOnlyList<Instance>> GetActiveAsync(Guid userId, CancellationToken ct) =>
         await _context.Instances
             .AsNoTracking()
-            .Where(i => i.Status == InstanceStatus.Connected)
+            .Where(i => i.UserId == userId && i.Status == InstanceStatus.Connected)
             .OrderBy(i => i.Name)
             .ToListAsync(ct);
 
-    public Task<bool> ExistsByNameAsync(string name, CancellationToken ct) =>
-        _context.Instances.AnyAsync(i => i.Name == name, ct);
+    public Task<bool> ExistsByNameAsync(Guid userId, string name, CancellationToken ct) =>
+        _context.Instances.AnyAsync(i => i.UserId == userId && i.Name == name, ct);
 
-    public async Task AddAsync(Instance instance, CancellationToken ct)
+    public Task<Guid?> GetUserIdByIdAsync(Guid id, CancellationToken ct) =>
+        _context.Instances.Where(i => i.Id == id).Select(i => (Guid?)i.UserId).FirstOrDefaultAsync(ct);
+
+    public async Task AddAsync(Guid userId, Instance instance, CancellationToken ct)
     {
+        EnsureOwner(userId, instance.UserId);
         _context.Instances.Add(instance);
         await _context.SaveChangesAsync(ct);
     }
 
-    public async Task UpdateAsync(Instance instance, CancellationToken ct)
+    public async Task UpdateAsync(Guid userId, Instance instance, CancellationToken ct)
     {
+        EnsureOwner(userId, instance.UserId);
         _context.Instances.Update(instance);
         await _context.SaveChangesAsync(ct);
     }
 
-    public async Task<bool> DeleteAsync(Guid id, CancellationToken ct)
+    public async Task<bool> DeleteAsync(Guid userId, Guid id, CancellationToken ct)
     {
-        var instance = await _context.Instances.FirstOrDefaultAsync(i => i.Id == id, ct);
+        var instance = await _context.Instances.FirstOrDefaultAsync(i => i.Id == id && i.UserId == userId, ct);
         if (instance is null)
         {
             return false;
@@ -59,5 +65,13 @@ public class InstanceRepository : IInstanceRepository
         _context.Instances.Remove(instance);
         await _context.SaveChangesAsync(ct);
         return true;
+    }
+
+    private static void EnsureOwner(Guid userId, Guid entityUserId)
+    {
+        if (entityUserId != userId)
+        {
+            throw new InvalidOperationException("The instance owner does not match the current user.");
+        }
     }
 }

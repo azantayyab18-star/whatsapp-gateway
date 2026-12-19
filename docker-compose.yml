@@ -9,7 +9,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"   # exposed for local dev only; remove/bind to localhost in production
+      - "127.0.0.1:5432:5432"   # exposed for local dev only; remove/bind to localhost in production
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gateway}"]
       interval: 5s
@@ -52,13 +52,14 @@ services:
       WhatsAppEngine__BaseUrl: "http://whatsapp-engine:8081"
       # Apply pending EF Core migrations when the API starts (local/dev convenience).
       Database__MigrateOnStartup: "true"
+      Auth__InviteCode: ${GATEWAY_INVITE_CODE:-}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       API_KEY_HASH_SECRET: ${API_KEY_HASH_SECRET:?API_KEY_HASH_SECRET is required}
       # Phase 7 — AES-256-GCM key used to encrypt webhook secrets at rest
       # (see docs/security.md). Generate with: openssl rand -base64 32
       WEBHOOK_SECRET_ENCRYPTION_KEY: ${WEBHOOK_SECRET_ENCRYPTION_KEY:?WEBHOOK_SECRET_ENCRYPTION_KEY is required}
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       postgres:
         condition: service_healthy

@@ -34,5 +34,11 @@ public class ApiKeyConfiguration : IEntityTypeConfiguration<ApiKey>
         // accelerator, not a uniqueness guarantee. Preserves Phase 1's
         // existing (non-unique) index.
         builder.HasIndex(k => k.KeyPrefix);
+        builder.HasIndex(k => k.UserId);
+
+        builder.HasOne(k => k.User)
+            .WithMany()
+            .HasForeignKey(k => k.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

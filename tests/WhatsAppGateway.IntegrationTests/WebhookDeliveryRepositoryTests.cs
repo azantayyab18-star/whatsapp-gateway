@@ -71,9 +71,9 @@ public class WebhookDeliveryRepositoryTests : IAsyncLifetime
     public async Task Create_then_retrieve_delivery()
     {
         var delivery = NewDelivery();
-        await _repository.AddAsync(delivery, default);
+        await _repository.AddAsync(Guid.Empty, delivery, default);
 
-        var retrieved = await _repository.GetByIdAsync(delivery.Id, default);
+        var retrieved = await _repository.GetByIdAsync(Guid.Empty, delivery.Id, default);
 
         retrieved.Should().NotBeNull();
         retrieved!.EventType.Should().Be("message.received");
@@ -88,12 +88,12 @@ public class WebhookDeliveryRepositoryTests : IAsyncLifetime
         var alreadySucceeded = NewDelivery(success: true, nextAttemptAt: now.AddMinutes(-1));
         var neverScheduled = NewDelivery(success: false, nextAttemptAt: null);
 
-        await _repository.AddAsync(due, default);
-        await _repository.AddAsync(notYetDue, default);
-        await _repository.AddAsync(alreadySucceeded, default);
-        await _repository.AddAsync(neverScheduled, default);
+        await _repository.AddAsync(Guid.Empty, due, default);
+        await _repository.AddAsync(Guid.Empty, notYetDue, default);
+        await _repository.AddAsync(Guid.Empty, alreadySucceeded, default);
+        await _repository.AddAsync(Guid.Empty, neverScheduled, default);
 
-        var retryable = await _repository.GetRetryableAsync(now, 100, default);
+        var retryable = await _repository.GetRetryableAsync(Guid.Empty, now, 100, default);
 
         retryable.Select(d => d.Id).Should().Contain(due.Id);
         retryable.Select(d => d.Id).Should().NotContain(notYetDue.Id);
@@ -107,10 +107,10 @@ public class WebhookDeliveryRepositoryTests : IAsyncLifetime
         var now = DateTime.UtcNow;
         var soonest = NewDelivery(nextAttemptAt: now.AddMinutes(-30));
         var later = NewDelivery(nextAttemptAt: now.AddMinutes(-5));
-        await _repository.AddAsync(later, default);
-        await _repository.AddAsync(soonest, default);
+        await _repository.AddAsync(Guid.Empty, later, default);
+        await _repository.AddAsync(Guid.Empty, soonest, default);
 
-        var retryable = await _repository.GetRetryableAsync(now, 100, default);
+        var retryable = await _repository.GetRetryableAsync(Guid.Empty, now, 100, default);
 
         retryable.Select(d => d.Id).Should().Equal(soonest.Id, later.Id);
     }
@@ -119,14 +119,14 @@ public class WebhookDeliveryRepositoryTests : IAsyncLifetime
     public async Task Update_marks_delivery_successful()
     {
         var delivery = NewDelivery(success: false, nextAttemptAt: DateTime.UtcNow);
-        await _repository.AddAsync(delivery, default);
+        await _repository.AddAsync(Guid.Empty, delivery, default);
 
         delivery.Success = true;
         delivery.DeliveredAt = DateTime.UtcNow;
         delivery.LastHttpStatus = 200;
-        await _repository.UpdateAsync(delivery, default);
+        await _repository.UpdateAsync(Guid.Empty, delivery, default);
 
-        var retrieved = await _repository.GetByIdAsync(delivery.Id, default);
+        var retrieved = await _repository.GetByIdAsync(Guid.Empty, delivery.Id, default);
         retrieved!.Success.Should().BeTrue();
         retrieved.LastHttpStatus.Should().Be(200);
     }

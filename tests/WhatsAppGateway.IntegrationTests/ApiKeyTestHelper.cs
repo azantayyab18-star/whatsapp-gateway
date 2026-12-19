@@ -19,7 +19,7 @@ public static class ApiKeyTestHelper
         using var scope = factory.Services.CreateScope();
         var apiKeyService = scope.ServiceProvider.GetRequiredService<IApiKeyService>();
 
-        var created = await apiKeyService.CreateAsync(
+        var created = await apiKeyService.CreateAsync(Guid.Empty,
             new CreateApiKeyRequest($"test-{Guid.NewGuid():N}", expiresAt), default);
 
         var client = factory.CreateClient();

@@ -1,6 +1,23 @@
-# API
+# Gateway API
 
-Full endpoint reference with request/response examples (curl, C#, JavaScript)
-is generated progressively as each phase adds real endpoints. For now, see
-the live Swagger UI at `/swagger` for the endpoints that exist so far
-(`GET /api/v1/health`).
+The base path is `/api/v1`. Successful requests return `{"success":true,"data":...}`. Application errors include an HTTP status and `error.code` and `error.message`. The Swagger UI at `/swagger` lists the endpoints when the API runs in Development.
+
+| Method and path | Purpose |
+| --- | --- |
+| POST /auth/register | Create a developer account with email, displayName and password (12–128 characters). Supply inviteCode when the host requires it. |
+| POST /auth/login | Sign in with email and password. Registration and login return accessToken, refreshToken and user, including user.isAdmin. |
+| POST /auth/refresh | Exchange refreshToken for a new access token and refresh token. |
+| GET /auth/me | Read the signed-in account. |
+| POST /auth/logout | Revoke the supplied refreshToken. An issued access token expires at accessTokenExpiresAt. |
+| GET /admin/users | Read account and queue totals per user. Requires an admin access token. |
+| POST, GET /api-keys | Create a key with name and optional expiresAt, or list your keys. Copy plaintextKey from the creation response. |
+| POST /api-keys/{id}/revoke | Revoke a key. |
+| POST, GET /instances | Create an instance with name, or list your instances. |
+| POST /instances/{id}/connect | Start pairing. Retrieve /instances/{id}/qr and poll /instances/{id}/status until Connected. |
+| POST /instances/{id}/logout | Disconnect the paired device. |
+| POST /instances/{id}/messages/text | Send to a recipient using to and text. |
+| POST /instances/{id}/messages/media or /document | Send to a recipient using to and an HTTPS mediaUrl. |
+| GET /instances/{id}/messages | List messages, most recent first, with optional skip and take. |
+| GET /messages/{id} | Read an individual message, including status, errorMessage and nextAttemptAt. |
+
+Send the dashboard access token or project API key as `Authorization: Bearer <token>` to workspace endpoints. All resource access uses the credential owner's workspace. Recipients use international digits without a leading plus sign. Supply an optional future `scheduledAt` (ISO 8601, with UTC offset) to queue either text or media. A repeated `clientMessageId` within the same instance returns the original message.

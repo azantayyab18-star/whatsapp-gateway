@@ -3,9 +3,8 @@ using WhatsAppGateway.Application.DTOs;
 
 namespace WhatsAppGateway.Application.Interfaces;
 
-// Did not exist before Phase 4 — same situation as IWebhookDeliveryService.
 public interface IAuditLogService
 {
-    Task<Result<AuditLogDto>> RecordAsync(RecordAuditEntryRequest request, CancellationToken ct);
-    Task<Result<IReadOnlyList<AuditLogDto>>> GetRecentAsync(int take, CancellationToken ct);
+    Task<Result<AuditLogDto>> RecordAsync(Guid userId, RecordAuditEntryRequest request, CancellationToken ct);
+    Task<Result<IReadOnlyList<AuditLogDto>>> GetRecentAsync(Guid userId, int take, CancellationToken ct);
 }

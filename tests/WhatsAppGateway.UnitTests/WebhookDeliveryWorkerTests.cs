@@ -80,8 +80,8 @@ public class WebhookDeliveryWorkerTests
         // poll (the common case) from ever needing a configured webhook
         // secret encryption key — see WebhookDeliveryWorker's
         // ProcessDueDeliveriesAsync doc comment.
-        webhooks.Verify(w => w.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
-        deliveryService.Verify(s => s.RecordAttemptResultAsync(
+        webhooks.Verify(w => w.GetByIdAsync(Guid.Empty, It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        deliveryService.Verify(s => s.RecordAttemptResultAsync(Guid.Empty,
             It.IsAny<Guid>(), It.IsAny<RecordDeliveryAttemptRequest>(), It.IsAny<CancellationToken>()), Times.Never);
         sender.Verify(s => s.SendAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
@@ -103,19 +103,19 @@ public class WebhookDeliveryWorkerTests
                 It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<WebhookDelivery> { delivery })
             .ReturnsAsync(new List<WebhookDelivery>());
-        webhooks.Setup(w => w.GetByIdAsync(webhook.Id, It.IsAny<CancellationToken>())).ReturnsAsync(webhook);
+        webhooks.Setup(w => w.GetByIdAsync(Guid.Empty, webhook.Id, It.IsAny<CancellationToken>())).ReturnsAsync(webhook);
         secretProtector.Setup(p => p.Unprotect("ciphertext")).Returns("plaintext-secret");
         sender.Setup(s => s.SendAsync(
                 webhook.Url, "plaintext-secret", delivery.EventId, delivery.EventType, delivery.Payload, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new WebhookDeliveryAttemptResult(true, IsTransient: false, 200, null));
-        deliveryService.Setup(s => s.RecordAttemptResultAsync(
+        deliveryService.Setup(s => s.RecordAttemptResultAsync(Guid.Empty,
                 delivery.Id, It.IsAny<RecordDeliveryAttemptRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<WebhookDeliveryDto>.Success(
                 new WebhookDeliveryDto(delivery.Id, webhook.Id, delivery.EventId, delivery.EventType, 1, true, 200, null, delivery.CreatedAt, null, DateTime.UtcNow)));
 
         await RunOnePollAsync(worker);
 
-        deliveryService.Verify(s => s.RecordAttemptResultAsync(
+        deliveryService.Verify(s => s.RecordAttemptResultAsync(Guid.Empty,
             delivery.Id,
             It.Is<RecordDeliveryAttemptRequest>(r => r.Success && r.HttpStatus == 200),
             It.IsAny<CancellationToken>()), Times.Once);
@@ -131,16 +131,16 @@ public class WebhookDeliveryWorkerTests
                 It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<WebhookDelivery> { delivery })
             .ReturnsAsync(new List<WebhookDelivery>());
-        webhooks.Setup(w => w.GetByIdAsync(delivery.WebhookId, It.IsAny<CancellationToken>()))
+        webhooks.Setup(w => w.GetByIdAsync(Guid.Empty, delivery.WebhookId, It.IsAny<CancellationToken>()))
             .ReturnsAsync((Webhook?)null);
-        deliveryService.Setup(s => s.RecordAttemptResultAsync(
+        deliveryService.Setup(s => s.RecordAttemptResultAsync(Guid.Empty,
                 delivery.Id, It.IsAny<RecordDeliveryAttemptRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<WebhookDeliveryDto>.Success(
                 new WebhookDeliveryDto(delivery.Id, delivery.WebhookId, delivery.EventId, delivery.EventType, 1, false, null, "gone", delivery.CreatedAt, null, null)));
 
         await RunOnePollAsync(worker);
 
-        deliveryService.Verify(s => s.RecordAttemptResultAsync(
+        deliveryService.Verify(s => s.RecordAttemptResultAsync(Guid.Empty,
             delivery.Id,
             It.Is<RecordDeliveryAttemptRequest>(r => !r.Success && !r.IsTransient),
             It.IsAny<CancellationToken>()), Times.Once);
@@ -161,12 +161,12 @@ public class WebhookDeliveryWorkerTests
                 It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<WebhookDelivery> { delivery })
             .ReturnsAsync(new List<WebhookDelivery>());
-        webhooks.Setup(w => w.GetByIdAsync(webhook.Id, It.IsAny<CancellationToken>())).ReturnsAsync(webhook);
+        webhooks.Setup(w => w.GetByIdAsync(Guid.Empty, webhook.Id, It.IsAny<CancellationToken>())).ReturnsAsync(webhook);
         secretProtector.Setup(p => p.Unprotect("ciphertext")).Returns("plaintext-secret");
         sender.Setup(s => s.SendAsync(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("boom"));
-        deliveryService.Setup(s => s.RecordAttemptResultAsync(
+        deliveryService.Setup(s => s.RecordAttemptResultAsync(Guid.Empty,
                 delivery.Id, It.IsAny<RecordDeliveryAttemptRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<WebhookDeliveryDto>.Success(
                 new WebhookDeliveryDto(delivery.Id, webhook.Id, delivery.EventId, delivery.EventType, 1, false, null, "err", delivery.CreatedAt, DateTime.UtcNow.AddMinutes(1), null)));
@@ -176,7 +176,7 @@ public class WebhookDeliveryWorkerTests
         var act = async () => await RunOnePollAsync(worker);
         await act.Should().NotThrowAsync();
 
-        deliveryService.Verify(s => s.RecordAttemptResultAsync(
+        deliveryService.Verify(s => s.RecordAttemptResultAsync(Guid.Empty,
             delivery.Id,
             It.Is<RecordDeliveryAttemptRequest>(r => !r.Success && r.IsTransient),
             It.IsAny<CancellationToken>()), Times.Once);

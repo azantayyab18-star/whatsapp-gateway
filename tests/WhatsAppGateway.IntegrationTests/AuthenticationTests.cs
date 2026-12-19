@@ -57,7 +57,7 @@ public class AuthenticationTests
         using (var scope = _factory.Services.CreateScope())
         {
             var apiKeyService = scope.ServiceProvider.GetRequiredService<IApiKeyService>();
-            await apiKeyService.RevokeAsync(apiKeyId, default);
+            await apiKeyService.RevokeAsync(Guid.Empty, apiKeyId, default);
         }
 
         var response = await client.GetAsync("/api/v1/instances");

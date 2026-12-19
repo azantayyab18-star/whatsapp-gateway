@@ -7,7 +7,7 @@ namespace WhatsAppGateway.Application.DTOs;
 // on a retry with the same (instance, ClientMessageId) pair instead of a
 // second send. See Message.ClientMessageId's doc comment for the database-
 // level guarantee behind this.
-public sealed record SendTextRequest(string To, string Text, string? ClientMessageId = null);
+public sealed record SendTextRequest(string To, string Text, string? ClientMessageId = null, DateTimeOffset? ScheduledAt = null);
 
 public sealed record SendMediaRequest(
     string To,
@@ -15,7 +15,7 @@ public sealed record SendMediaRequest(
     string? Caption,
     string? FileName,
     string? MimeType,
-    string? ClientMessageId = null);
+    string? ClientMessageId = null, DateTimeOffset? ScheduledAt = null);
 
 public sealed record SendMessageResponse(bool Success, Guid MessageId, string Status);
 

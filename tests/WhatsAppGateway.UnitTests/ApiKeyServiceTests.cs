@@ -24,11 +24,11 @@ public class ApiKeyServiceTests
     public async Task CreateAsync_returns_a_plaintext_key_that_is_never_the_stored_hash()
     {
         ApiKey? persisted = null;
-        _repository.Setup(r => r.AddAsync(It.IsAny<ApiKey>(), It.IsAny<CancellationToken>()))
-            .Callback<ApiKey, CancellationToken>((k, _) => persisted = k)
+        _repository.Setup(r => r.AddAsync(Guid.Empty, It.IsAny<ApiKey>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, ApiKey, CancellationToken>((_, k, _) => persisted = k)
             .Returns(Task.CompletedTask);
 
-        var result = await _service.CreateAsync(new CreateApiKeyRequest("ci-server", null), default);
+        var result = await _service.CreateAsync(Guid.Empty, new CreateApiKeyRequest("ci-server", null), default);
 
         result.IsSuccess.Should().BeTrue();
         result.Value!.PlaintextKey.Should().NotBeNullOrWhiteSpace();
@@ -40,12 +40,12 @@ public class ApiKeyServiceTests
     [Fact]
     public async Task CreateAsync_rejects_an_expiry_date_in_the_past()
     {
-        var result = await _service.CreateAsync(
+        var result = await _service.CreateAsync(Guid.Empty,
             new CreateApiKeyRequest("ci-server", DateTime.UtcNow.AddDays(-1)), default);
 
         result.IsSuccess.Should().BeFalse();
         result.Error!.Code.Should().Be(ErrorCodes.ValidationFailed);
-        _repository.Verify(r => r.AddAsync(It.IsAny<ApiKey>(), It.IsAny<CancellationToken>()), Times.Never);
+        _repository.Verify(r => r.AddAsync(Guid.Empty, It.IsAny<ApiKey>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -56,18 +56,19 @@ public class ApiKeyServiceTests
         // back as the repository's lookup result — a true round-trip
         // rather than asserting against a hand-computed hash.
         ApiKey? persisted = null;
-        _repository.Setup(r => r.AddAsync(It.IsAny<ApiKey>(), It.IsAny<CancellationToken>()))
-            .Callback<ApiKey, CancellationToken>((k, _) => persisted = k)
+        _repository.Setup(r => r.AddAsync(Guid.Empty, It.IsAny<ApiKey>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, ApiKey, CancellationToken>((_, k, _) => persisted = k)
             .Returns(Task.CompletedTask);
-        var created = await _service.CreateAsync(new CreateApiKeyRequest("ci-server", null), default);
+        var created = await _service.CreateAsync(Guid.Empty, new CreateApiKeyRequest("ci-server", null), default);
 
-        _repository.Setup(r => r.GetActiveByPrefixAsync(persisted!.KeyPrefix, It.IsAny<CancellationToken>()))
+        Assert.NotNull(persisted);
+        _repository.Setup(r => r.GetActiveByPrefixAsync(persisted.KeyPrefix, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<ApiKey> { persisted });
 
         var result = await _service.ValidateAsync(created.Value!.PlaintextKey, default);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.Should().Be(persisted.Id);
+        result.Value!.ApiKeyId.Should().Be(persisted.Id);
     }
 
     [Fact]
@@ -94,22 +95,22 @@ public class ApiKeyServiceTests
     [Fact]
     public async Task RevokeAsync_returns_not_found_when_the_key_does_not_exist()
     {
-        _repository.Setup(r => r.GetByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((ApiKey?)null);
+        _repository.Setup(r => r.GetByIdAsync(Guid.Empty, It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((ApiKey?)null);
 
-        var result = await _service.RevokeAsync(Guid.NewGuid(), default);
+        var result = await _service.RevokeAsync(Guid.Empty, Guid.NewGuid(), default);
 
         result.Error!.Code.Should().Be(ErrorCodes.ApiKeyNotFound);
-        _repository.Verify(r => r.RevokeAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _repository.Verify(r => r.RevokeAsync(Guid.Empty, It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task RevokeAsync_succeeds_as_a_no_op_when_the_key_was_already_revoked()
     {
         var key = new ApiKey { Name = "x", KeyPrefix = "p", KeyHash = "h", RevokedAt = DateTime.UtcNow };
-        _repository.Setup(r => r.GetByIdAsync(key.Id, It.IsAny<CancellationToken>())).ReturnsAsync(key);
-        _repository.Setup(r => r.RevokeAsync(key.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _repository.Setup(r => r.GetByIdAsync(Guid.Empty, key.Id, It.IsAny<CancellationToken>())).ReturnsAsync(key);
+        _repository.Setup(r => r.RevokeAsync(Guid.Empty, key.Id, It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
-        var result = await _service.RevokeAsync(key.Id, default);
+        var result = await _service.RevokeAsync(Guid.Empty, key.Id, default);
 
         result.IsSuccess.Should().BeTrue(); // not an error — 404 is reserved for "doesn't exist"
         result.Value.Should().BeFalse();

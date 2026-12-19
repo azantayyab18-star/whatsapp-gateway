@@ -9,6 +9,10 @@ public static class ErrorCodes
     public const string WebhookNotFound = "WEBHOOK_NOT_FOUND";
     public const string WebhookDeliveryNotFound = "WEBHOOK_DELIVERY_NOT_FOUND";
     public const string ApiKeyNotFound = "API_KEY_NOT_FOUND";
+    public const string EmailAlreadyRegistered = "EMAIL_ALREADY_REGISTERED";
+    public const string InvalidInviteCode = "INVALID_INVITE_CODE";
+    public const string InvalidRefreshToken = "INVALID_REFRESH_TOKEN";
+    public const string UserNotFound = "USER_NOT_FOUND";
     public const string QrNotAvailable = "QR_NOT_AVAILABLE";
     public const string InvalidPhoneNumber = "INVALID_PHONE_NUMBER";
     public const string MessageInvalid = "MESSAGE_INVALID";

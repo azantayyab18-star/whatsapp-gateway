@@ -3,6 +3,8 @@ namespace WhatsAppGateway.Domain.Entities;
 public class WebhookDelivery
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public User? User { get; set; }
     public Guid WebhookId { get; set; }
     public Webhook? Webhook { get; set; }
 
