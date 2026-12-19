@@ -11,6 +11,7 @@ public interface IApiKeyRepository
     // of these candidates' secret hashes has been verified.
     Task<IReadOnlyList<ApiKey>> GetActiveByPrefixAsync(string keyPrefix, CancellationToken ct);
 
+    Task<bool> UpgradeHashAsync(Guid id, string oldHash, string newHash, CancellationToken ct);
     Task AddAsync(Guid userId, ApiKey apiKey, CancellationToken ct);
     Task<bool> RevokeAsync(Guid userId, Guid id, CancellationToken ct);
 }

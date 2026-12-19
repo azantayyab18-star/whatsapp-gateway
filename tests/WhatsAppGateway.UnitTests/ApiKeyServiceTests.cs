@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using WhatsAppGateway.Application.Configuration;
 using FluentAssertions;
 using Moq;
 using WhatsAppGateway.Application.Common;
@@ -12,12 +15,13 @@ namespace WhatsAppGateway.UnitTests;
 
 public class ApiKeyServiceTests
 {
+    private const string HashSecret = "test-only-key-hash-secret-for-unit-tests";
     private readonly Mock<IApiKeyRepository> _repository = new();
     private readonly ApiKeyService _service;
 
     public ApiKeyServiceTests()
     {
-        _service = new ApiKeyService(_repository.Object, new CreateApiKeyRequestValidator());
+        _service = new ApiKeyService(_repository.Object, new CreateApiKeyRequestValidator(), new ApiKeyOptions(HashSecret));
     }
 
     [Fact]
@@ -35,6 +39,8 @@ public class ApiKeyServiceTests
         persisted.Should().NotBeNull();
         persisted!.KeyHash.Should().NotBe(result.Value.PlaintextKey); // never store the plaintext itself
         result.Value.PlaintextKey.Should().StartWith(persisted.KeyPrefix + ".");
+        var material = Encoding.UTF8.GetBytes(result.Value.PlaintextKey.Split('.')[1]);
+        persisted.KeyHash.Should().Be(Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(HashSecret), material)));
     }
 
     [Fact]
@@ -69,6 +75,22 @@ public class ApiKeyServiceTests
 
         result.IsSuccess.Should().BeTrue();
         result.Value!.ApiKeyId.Should().Be(persisted.Id);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_upgrades_a_legacy_digest_before_accepting_the_key()
+    {
+        var material = Encoding.UTF8.GetBytes("legitimate-test-secret");
+        var oldHash = Convert.ToHexString(SHA256.HashData(material));
+        var newHash = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(HashSecret), material));
+        var key = new ApiKey { KeyPrefix = "prefix", KeyHash = oldHash };
+        _repository.Setup(r => r.GetActiveByPrefixAsync(key.KeyPrefix, default)).ReturnsAsync(new[] { key });
+        _repository.Setup(r => r.UpgradeHashAsync(key.Id, oldHash, newHash, default)).ReturnsAsync(true);
+
+        var result = await _service.ValidateAsync("prefix.legitimate-test-secret", default);
+
+        Assert.True(result.IsSuccess);
+        _repository.Verify(r => r.UpgradeHashAsync(key.Id, oldHash, newHash, default), Times.Once);
     }
 
     [Fact]

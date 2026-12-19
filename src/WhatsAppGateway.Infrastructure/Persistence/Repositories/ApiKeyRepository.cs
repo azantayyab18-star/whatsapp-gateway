@@ -35,6 +35,15 @@ public class ApiKeyRepository : IApiKeyRepository
             .ToListAsync(ct);
     }
 
+    public async Task<bool> UpgradeHashAsync(Guid id, string oldHash, string newHash, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        return await _context.ApiKeys
+            .Where(k => k.Id == id && k.RevokedAt == null && (k.ExpiresAt == null || k.ExpiresAt > now)
+                && k.User != null && k.User.IsActive && (k.KeyHash == oldHash || k.KeyHash == newHash))
+            .ExecuteUpdateAsync(setters => setters.SetProperty(k => k.KeyHash, newHash), ct) == 1;
+    }
+
     public async Task AddAsync(Guid userId, ApiKey apiKey, CancellationToken ct)
     {
         if (apiKey.UserId != userId)

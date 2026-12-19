@@ -168,6 +168,13 @@ builder.Services.AddScoped<IWebhookDeliveryService>(sp =>
     var maxAttempts = sp.GetRequiredService<IOptions<WebhookWorkerOptions>>().Value.MaxAttempts;
     return new WebhookDeliveryService(sp.GetRequiredService<IWebhookDeliveryRepository>(), maxAttempts);
 });
+var apiKeySecret = builder.Configuration["API_KEY_HASH_SECRET"];
+if (string.IsNullOrWhiteSpace(apiKeySecret) || Encoding.UTF8.GetByteCount(apiKeySecret) < 32 ||
+    apiKeySecret == "replace-with-a-different-long-random-string")
+{
+    throw new InvalidOperationException("Set API_KEY_HASH_SECRET to a non-placeholder secret of at least 32 bytes.");
+}
+builder.Services.AddSingleton(new ApiKeyOptions(apiKeySecret));
 builder.Services.AddScoped<IApiKeyService, ApiKeyService>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddScoped<IEngineEventProcessor, EngineEventProcessor>();

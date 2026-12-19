@@ -55,6 +55,7 @@ public class GatewayApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     async Task IAsyncLifetime.InitializeAsync()
     {
         await _postgres.StartAsync();
+        Environment.SetEnvironmentVariable("API_KEY_HASH_SECRET", "test-key-hash-secret-for-gateway-factory");
         Environment.SetEnvironmentVariable("JWT_SECRET", "test-only-signing-secret-for-gateway-factory");
         Environment.SetEnvironmentVariable(ConnectionStringEnvVar, _postgres.GetConnectionString());
         Environment.SetEnvironmentVariable(BackgroundWorkersEnabledEnvVar, "false");

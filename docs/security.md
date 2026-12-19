@@ -134,3 +134,5 @@ message bodies are not logged. Media retrieval is restricted to HTTP(S),
 blocks private, loopback, link-local, and unspecified addresses after DNS
 resolution, and is limited to 50 MiB. Application retry and idempotency stay
 in .NET so the Go engine cannot create a second delivery loop.
+
+Set `API_KEY_HASH_SECRET` to an independent random secret of at least 32 bytes and retain it across deployments. The gateway stores an HMAC-SHA256 digest of each API key's secret. It upgrades existing SHA-256 digests on successful authentication. Replacing the configured secret invalidates keys that already use HMAC and those keys must be reissued.
