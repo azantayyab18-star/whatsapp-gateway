@@ -90,6 +90,40 @@ public class WorkspaceTests(ApiTestFactory factory)
     }
 
     [Fact]
+    public async Task Reusing_a_rotated_refresh_token_revokes_other_sessions()
+    {
+        using var client = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        var auth = scope.ServiceProvider.GetRequiredService<WhatsAppGateway.Application.Interfaces.IAuthService>();
+        var email = $"{Guid.NewGuid():N}@example.org";
+        var first = (await auth.RegisterAsync(new RegisterRequest(email, "test-password-123", "Developer", null), default)).Value!;
+        var other = await Post<AuthResponse>(client, "auth/login", new LoginRequest(email, "test-password-123"));
+        var rotated = await Post<AuthResponse>(client, "auth/refresh", new RefreshTokenRequest(first.RefreshToken));
+
+        foreach (var token in new[] { first.RefreshToken, rotated.RefreshToken, other.RefreshToken })
+        {
+            using var rejected = await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokenRequest(token));
+            Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+            Assert.Contains("INVALID_REFRESH_TOKEN", await rejected.Content.ReadAsStringAsync());
+        }
+    }
+
+    [Fact]
+    public async Task Bearer_validation_rejects_inactive_accounts()
+    {
+        using var client = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        var auth = scope.ServiceProvider.GetRequiredService<WhatsAppGateway.Application.Interfaces.IAuthService>();
+        var session = (await auth.RegisterAsync(new RegisterRequest(
+            $"{Guid.NewGuid():N}@example.org", "test-password-123", "Developer", null), default)).Value!;
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        await db.Users.Where(u => u.Id == session.User.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, false));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        using var response = await client.GetAsync("/api/v1/instances");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Admin_and_developer_use_same_login_and_only_admin_can_list_accounts()
     {
         using var client = factory.CreateClient();

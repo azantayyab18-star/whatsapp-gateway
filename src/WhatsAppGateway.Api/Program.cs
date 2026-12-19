@@ -222,7 +222,13 @@ if (builder.Environment.IsProduction() && string.IsNullOrWhiteSpace(auth.InviteC
 {
     throw new InvalidOperationException("Set Auth:InviteCode or explicitly enable Auth:AllowOpenRegistration in Production.");
 }
+if (auth.AccessTokenMinutes is < 1 or > 15)
+{
+    throw new InvalidOperationException("Set Auth:AccessTokenMinutes between 1 and 15.");
+}
 builder.Services.AddSingleton(auth);
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<SessionValidation>();
 builder.Services.AddSingleton<IAuthTokenService, SessionTokens>();
 builder.Services.AddSingleton<IPasswordHashingService, AspNetIdentityPasswordHashingService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
@@ -233,12 +239,16 @@ builder.Services.AddAuthentication("Gateway")
     .AddPolicyScheme("Gateway", null, options => options.ForwardDefaultSelector = context =>
         context.Request.Headers.Authorization.ToString().Count(c => c == '.') == 2
             ? JwtBearerDefaults.AuthenticationScheme : ApiKeyAuthenticationOptions.SchemeName)
-    .AddJwtBearer(options => options.TokenValidationParameters = new TokenValidationParameters
+    .AddJwtBearer(options =>
     {
-        ValidIssuer = SessionTokens.Issuer, ValidAudience = SessionTokens.Issuer,
-        IssuerSigningKey = signingKey, ValidateIssuerSigningKey = true,
-        ValidateLifetime = true, ClockSkew = TimeSpan.FromSeconds(10),
-        ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 }
+        options.EventsType = typeof(SessionValidation);
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidIssuer = SessionTokens.Issuer, ValidAudience = SessionTokens.Issuer,
+            IssuerSigningKey = signingKey, ValidateIssuerSigningKey = true,
+            ValidateLifetime = true, ClockSkew = TimeSpan.FromSeconds(10),
+            ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 }
+        };
     })
     .AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationOptions.SchemeName, null);
 builder.Services.AddAuthorization();

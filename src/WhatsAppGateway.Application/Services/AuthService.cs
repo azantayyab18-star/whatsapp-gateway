@@ -88,7 +88,12 @@ public class AuthService : IAuthService
         }
 
         var user = await _users.GetByNormalizedEmailAsync(NormalizeEmail(request.Email), ct);
-        if (user is null || user.Id == Guid.Empty || !user.IsActive || !_passwords.VerifyPassword(user, request.Password))
+        if (user is null || user.Id == Guid.Empty || !user.IsActive)
+        {
+            _passwords.VerifyDummyPassword(request.Password);
+            return InvalidCredentials();
+        }
+        if (!_passwords.VerifyPassword(user, request.Password))
         {
             return InvalidCredentials();
         }
@@ -110,7 +115,13 @@ public class AuthService : IAuthService
             return AppError.BadRequest(ErrorCodes.ValidationFailed, validation.ToString());
         }
 
-        var current = await _refreshTokens.GetByHashAsync(HashToken(request.RefreshToken), ct);
+        var hash = HashToken(request.RefreshToken);
+        var current = await _refreshTokens.GetByHashAsync(hash, ct);
+        if (current?.WasRotated == true)
+        {
+            await _refreshTokens.RevokeAllForUserAsync(current.UserId, ct);
+            return InvalidRefreshToken();
+        }
         if (current is null || current.RevokedAt is not null || current.ExpiresAt <= DateTime.UtcNow)
         {
             return InvalidRefreshToken();
@@ -125,6 +136,11 @@ public class AuthService : IAuthService
         var session = CreateSession(user);
         if (!await _refreshTokens.RotateAsync(current, session.RefreshToken, ct))
         {
+            var latest = await _refreshTokens.GetByHashAsync(hash, ct);
+            if (latest?.WasRotated == true)
+            {
+                await _refreshTokens.RevokeAllForUserAsync(latest.UserId, ct);
+            }
             return InvalidRefreshToken();
         }
 

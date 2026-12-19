@@ -136,3 +136,7 @@ resolution, and is limited to 50 MiB. Application retry and idempotency stay
 in .NET so the Go engine cannot create a second delivery loop.
 
 Set `API_KEY_HASH_SECRET` to an independent random secret of at least 32 bytes and retain it across deployments. The gateway stores an HMAC-SHA256 digest of each API key's secret. It upgrades existing SHA-256 digests on successful authentication. Replacing the configured secret invalidates keys that already use HMAC and those keys must be reissued.
+
+Open registration returns HTTP 409 for a duplicate email, which can reveal that an account exists. Deployments that need to restrict registration can require an invite.
+
+Access tokens expire within 15 minutes. The API caches account status and role for 30 seconds. Reuse of a refresh token marked as rotated revokes the account's active refresh tokens. Rotation markers are recorded for rotations made after this upgrade.
