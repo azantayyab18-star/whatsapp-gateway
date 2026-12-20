@@ -10,18 +10,24 @@ public static class GatewayRateLimiting
 {
     public const string Registration = "registration";
     public const string LoginAndRefresh = "login-and-refresh";
+    public const string KeyReveal = "key-reveal";
     public const string SendMessage = "send-message";
 
     public static void AddGatewayRateLimiting(this WebApplicationBuilder builder)
     {
         var registration = ReadLimit(builder.Configuration, "Registration", 5, 3600);
         var login = ReadLimit(builder.Configuration, "LoginAndRefresh", 10, 60);
+        var reveal = ReadLimit(builder.Configuration, "KeyReveal", 5, 60);
         var messages = ReadLimit(builder.Configuration, "Messages", 30, 60);
 
         builder.Services.AddRateLimiter(options =>
         {
             options.AddPolicy(Registration, context => Partition(ClientIp(context), registration));
             options.AddPolicy(LoginAndRefresh, context => Partition(ClientIp(context), login));
+            options.AddPolicy(KeyReveal, context =>
+                context.User.FindFirstValue(ClaimTypes.NameIdentifier) is { } owner
+                    ? Partition(owner, reveal)
+                    : RateLimitPartition.GetNoLimiter("unauthenticated"));
             options.AddPolicy(SendMessage, context =>
                 context.User.FindFirstValue(ClaimTypes.NameIdentifier) is { } owner
                     ? Partition(owner, messages)
@@ -30,7 +36,13 @@ public static class GatewayRateLimiting
             options.OnRejected = async (context, ct) =>
             {
                 var policy = context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
-                var window = policy == Registration ? registration.Window : policy == SendMessage ? messages.Window : login.Window;
+                var window = policy switch
+                {
+                    Registration => registration.Window,
+                    SendMessage => messages.Window,
+                    KeyReveal => reveal.Window,
+                    _ => login.Window
+                };
                 var retry = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var delay) ? delay : window;
                 context.HttpContext.Response.Headers.RetryAfter =
                     Math.Max(1, Math.Ceiling(retry.TotalSeconds)).ToString(CultureInfo.InvariantCulture);

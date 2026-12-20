@@ -1,7 +1,7 @@
 import { examples } from "./integrationExamples";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { api, authenticate, current, save } from "./session";
+import { api, authenticate, current, revealKey, save } from "./session";
 
 function Brand() {
   return (
@@ -180,7 +180,7 @@ function Keys({ devices }) {
       <InstanceKeys key={device.id} device={device} keys={keys?.filter(key => key.instanceId === device.id)} reload={reload} />)}
     {legacy.length > 0 && <section>
       <h2>Legacy workspace keys</h2>
-      <p>Create an instance key when you need a replacement with a revealable secret.</p>
+      <p>Save a copy of each new key when you create it.</p>
       {legacy.map(key => <KeyRow key={key.id} item={key} reload={reload} />)}
     </section>}
   </>;
@@ -194,6 +194,11 @@ function keyStatus(key) {
 
 function KeyRow({ item, reload }) {
   const [secret, setSecret] = useState("");
+  useEffect(() => {
+    if (!secret) return;
+    const timeout = setTimeout(() => setSecret(""), 30000);
+    return () => clearTimeout(timeout);
+  }, [secret]);
   const status = keyStatus(item);
   return <div className="key-row">
     <div className="row">
@@ -201,10 +206,13 @@ function KeyRow({ item, reload }) {
       {status === "Active" && <div className="actions">
         {item.canReveal && (secret
           ? <button type="button" onClick={() => setSecret("")}>Hide key</button>
-          : <Form label="Reveal key" onSubmit={async () => {
-            const result = await api("api-keys/" + item.id + "/reveal", {});
+          : <Form label="Reveal key" onSubmit={async ({ password }, form) => {
+            form.reset();
+            const result = await revealKey(item.id, password);
             setSecret(result.plaintextKey);
-          }} />)}
+          }}>
+            <Field title="Current password" type="password" name="password" autoComplete="current-password" />
+          </Form>)}
         <Form label="Revoke" onSubmit={async () => {
           await api("api-keys/" + item.id + "/revoke", {});
           setSecret("");

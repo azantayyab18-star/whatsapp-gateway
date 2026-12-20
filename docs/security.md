@@ -33,10 +33,7 @@ ships with it blank. Generate one with:
 openssl rand -base64 32
 ```
 
-If no key is configured, `AesGcmWebhookSecretProtector`'s constructor
-throws immediately the first time a webhook is registered or a delivery is
-signed — a fail-fast, rather than silently running unencrypted or with a
-guessable key.
+Both encryption key rings are validated at startup, including during CLI commands.
 
 **Key rotation.** New ciphertext includes a key ID prefix, such as `v1:`. The active key ID defaults to `v1` and can be set with `WebhookSecurity__CurrentKeyId`. Deploy the new key and ID alongside the old key in `WebhookSecurity__PreviousKeys__v1`. Unprefixed secrets use the current key by default. Set `WebhookSecurity__LegacyKeyId=v1` if unprefixed secrets still use the old key. Pass these variables to the API process or add them to the Compose environment.
 
@@ -123,9 +120,33 @@ Access tokens expire within 15 minutes. The API caches account status and role f
 
 The API and Vercel dashboard apply browser security headers, including a same-origin content security policy with data images for pairing QR codes. Caddy adds HSTS at the HTTPS entry point. Vercel rewrites API calls under the dashboard origin.
 
-New instance API keys store an authenticated encrypted copy for reveal by
-the signed-in owner. List endpoints return prefixes. Revoking a key clears
-its encrypted copy. Legacy keys have no encrypted copy. The existing
-`rotate-webhook-secrets` command also rotates encrypted API keys under the
-same configured key ring. Pass API keys in the Authorization header. The
-browser test page keeps the URL free of credentials.
+## Instance API key reveal
+
+Set `API_KEY_ENCRYPTION_KEY` (or `ApiKeySecurity:EncryptionKeyBase64`) to an
+independent random 32-byte base64 value generated with `openssl rand -base64 32`.
+The API rejects shared key material across the two rings, including previous keys.
+The safest mode is `ApiKeySecurity__AllowReveal=false`. New secrets appear once at
+creation and only the digest is retained. Existing encrypted copies stay disabled
+until re-enabled. Revocation clears the encrypted copy.
+
+By default, `ApiKeySecurity:AllowReveal` is true. Only the signed-in owner can
+reveal an active stored key with their current password. The default limit is
+five attempts per user per minute, including wrong passwords. Configure positive
+`PermitLimit` and `WindowSeconds` under `RateLimiting:KeyReveal`. Audit records
+include user, key ID, client IP and outcome for authenticated attempts, creation
+and revocation. Pass keys in the Authorization header and keep them out of URLs.
+
+**Migration and rotation.** Keep the old webhook keys available until you run
+`docker compose run --rm api rotate-api-key-envelopes` after migrations.
+Reveal tries the dedicated ring first, then the webhook ring for legacy copies.
+The command verifies each envelope against its key ID, rewrites stale copies in
+one transaction and prints the count. Repeating it skips current copies.
+Digest-only keys cannot be recovered. `rotate-webhook-secrets` now handles only webhooks.
+
+For subsequent rotations, change `ApiKeySecurity__CurrentKeyId` and `API_KEY_ENCRYPTION_KEY`
+together. Supply the old value to the API and rotation command as
+`ApiKeySecurity__PreviousKeys__v1` (replace `v1` with the old ID). Set
+`ApiKeySecurity__LegacyKeyId` for unprefixed copies. Add these variables to the
+Compose environment or secret store. Stop old writers, run the same envelope
+command and restart the API before removing previous keys. Keep the corresponding
+keys for encrypted backups.

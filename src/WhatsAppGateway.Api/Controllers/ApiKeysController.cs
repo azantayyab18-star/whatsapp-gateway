@@ -1,4 +1,7 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
+using WhatsAppGateway.Api.Middleware;
+using WhatsAppGateway.Application.Configuration;
 using Microsoft.EntityFrameworkCore;
 using WhatsAppGateway.Api.Authentication;
 using WhatsAppGateway.Application.Common;
@@ -18,13 +21,18 @@ public class ApiKeysController : TenantController
 {
     private readonly IApiKeyService _apiKeyService;
     private readonly GatewayDbContext _db;
-    private readonly IWebhookSecretProtector _protector;
+    private readonly IApiKeySecretProtector _protector;
+    private readonly IPasswordHashingService _passwords;
+    private readonly ApiKeyOptions _options;
 
-    public ApiKeysController(IApiKeyService apiKeyService, GatewayDbContext db, IWebhookSecretProtector protector)
+    public ApiKeysController(IApiKeyService apiKeyService, GatewayDbContext db, IApiKeySecretProtector protector,
+        IPasswordHashingService passwords, ApiKeyOptions options)
     {
         _apiKeyService = apiKeyService;
         _db = db;
         _protector = protector;
+        _passwords = passwords;
+        _options = options;
     }
 
     [HttpPost]
@@ -74,19 +82,40 @@ public class ApiKeysController : TenantController
             return result.ToActionResult();
         }
 
-        var created = result.Value!;
-        var key = await _db.ApiKeys.FindAsync([created.Id], ct);
-        key!.ProtectedKey = _protector.Protect(EnvelopePrefix(created.Id) + created.PlaintextKey);
-        await _db.SaveChangesAsync(ct);
+        if (_options.AllowReveal)
+        {
+            var created = result.Value!;
+            var key = await _db.ApiKeys.FindAsync([created.Id], ct);
+            key!.ProtectedKey = _protector.Protect(created.Id, created.PlaintextKey);
+            await _db.SaveChangesAsync(ct);
+        }
         await transaction.CommitAsync(ct);
         return result.ToActionResult(201);
     }
 
+    public sealed record RevealRequest(string? Password);
+
     [HttpPost("{id:guid}/reveal")]
+    [EnableRateLimiting(GatewayRateLimiting.KeyReveal)]
     [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    public async Task<IActionResult> Reveal(Guid id, CancellationToken ct)
+    public async Task<IActionResult> Reveal(Guid id, [FromBody] RevealRequest request, CancellationToken ct)
     {
+        if (!_options.AllowReveal) return RevealUnavailable();
+
+        var user = await _db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == UserId && u.IsActive, ct);
+        var password = request.Password ?? "";
+        // Perform one password hash even when no usable account or password exists.
+        if (user is null || string.IsNullOrEmpty(user.PasswordHash) || password.Length == 0)
+        {
+            _passwords.VerifyDummyPassword(password);
+            return ToError(AppError.Forbidden("Current password required."));
+        }
+        if (!_passwords.VerifyPassword(user, password))
+        {
+            return ToError(AppError.Forbidden("Current password required."));
+        }
+
         var key = await _db.ApiKeys.AsNoTracking().SingleOrDefaultAsync(k => k.Id == id && k.UserId == UserId, ct);
         if (key is null)
         {
@@ -94,19 +123,15 @@ public class ApiKeysController : TenantController
         }
         if (!key.IsActive || key.ProtectedKey is null)
         {
-            return ToError(AppError.Conflict(ErrorCodes.KeyRevealUnavailable, "Create a new key if you need a copy of its secret."));
+            return RevealUnavailable();
         }
 
-        var value = _protector.Unprotect(key.ProtectedKey);
-        var prefix = EnvelopePrefix(id);
-        if (!value.StartsWith(prefix, StringComparison.Ordinal))
-        {
-            return ToError(AppError.Internal());
-        }
-        return Ok(new { success = true, data = new { plaintextKey = value[prefix.Length..] } });
+        var secret = _protector.Unprotect(id, key.ProtectedKey, out _);
+        return Ok(new { success = true, data = new { plaintextKey = secret } });
     }
 
-    private static string EnvelopePrefix(Guid id) => $"gateway-api-key:{id:N}:";
+    private static IActionResult RevealUnavailable() =>
+        ToError(AppError.Conflict(ErrorCodes.KeyRevealUnavailable, "Create a new key if you need a copy of its secret."));
 
     private static IActionResult ToError(AppError error) => Result<bool>.Failure(error).ToActionResult();
 

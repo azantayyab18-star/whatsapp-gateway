@@ -3,6 +3,7 @@ using System.Text;
 using WhatsAppGateway.Application.Configuration;
 using FluentAssertions;
 using Moq;
+using WhatsAppGateway.Application.Interfaces;
 using WhatsAppGateway.Application.Common;
 using WhatsAppGateway.Application.DTOs;
 using WhatsAppGateway.Application.Repositories;
@@ -21,7 +22,7 @@ public class ApiKeyServiceTests
 
     public ApiKeyServiceTests()
     {
-        _service = new ApiKeyService(_repository.Object, new CreateApiKeyRequestValidator(), new ApiKeyOptions(HashSecret));
+        _service = new ApiKeyService(_repository.Object, new CreateApiKeyRequestValidator(), new ApiKeyOptions(HashSecret), Mock.Of<IAuditLogService>());
     }
 
     [Fact]

@@ -18,10 +18,14 @@ public class ApiKeyService : IApiKeyService
     private readonly IValidator<CreateApiKeyRequest> _createValidator;
 
     private readonly byte[] _hashKey;
+    private readonly IAuditLogService _audit;
+    private readonly bool _allowReveal;
 
-    public ApiKeyService(IApiKeyRepository repository, IValidator<CreateApiKeyRequest> createValidator, ApiKeyOptions options)
+    public ApiKeyService(IApiKeyRepository repository, IValidator<CreateApiKeyRequest> createValidator, ApiKeyOptions options, IAuditLogService audit)
     {
         _repository = repository;
+        _audit = audit;
+        _allowReveal = options.AllowReveal;
         _createValidator = createValidator;
         _hashKey = Encoding.UTF8.GetBytes(options.HashSecret);
     }
@@ -47,6 +51,7 @@ public class ApiKeyService : IApiKeyService
         };
 
         await _repository.AddAsync(userId, apiKey, ct);
+        await _audit.RecordAsync(userId, new("api-key.create", userId.ToString(), $"keyId={apiKey.Id} outcome=created"), ct);
         return Result<CreateApiKeyResponse>.Success(
             new CreateApiKeyResponse(apiKey.Id, apiKey.Name, plaintextKey, apiKey.CreatedAt, apiKey.ExpiresAt));
     }
@@ -55,7 +60,7 @@ public class ApiKeyService : IApiKeyService
     {
         var keys = await _repository.GetAllAsync(userId, ct);
         return Result<IReadOnlyList<ApiKeyDto>>.Success(keys.Select(k =>
-            new ApiKeyDto(k.Id, k.Name, k.KeyPrefix, k.CreatedAt, k.ExpiresAt, k.RevokedAt, k.InstanceId, k.ProtectedKey != null)).ToList());
+            new ApiKeyDto(k.Id, k.Name, k.KeyPrefix, k.CreatedAt, k.ExpiresAt, k.RevokedAt, k.InstanceId, _allowReveal && k.IsActive && k.ProtectedKey != null)).ToList());
     }
 
     public async Task<Result<bool>> RevokeAsync(Guid userId, Guid apiKeyId, CancellationToken ct)
@@ -67,6 +72,8 @@ public class ApiKeyService : IApiKeyService
         }
 
         var revokedJustNow = await _repository.RevokeAsync(userId, apiKeyId, ct);
+        await _audit.RecordAsync(userId, new("api-key.revoke", userId.ToString(),
+            $"keyId={apiKeyId} outcome={(revokedJustNow ? "revoked" : "already-revoked")}"), ct);
         return Result<bool>.Success(revokedJustNow);
     }
 

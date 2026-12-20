@@ -1,4 +1,8 @@
 using System.Net;
+using Microsoft.AspNetCore.Hosting;
+using WhatsAppGateway.Application.Configuration;
+using WhatsAppGateway.Application.Interfaces;
+using WhatsAppGateway.Infrastructure.Security;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
@@ -55,7 +59,7 @@ public class WorkspaceTests(ApiTestFactory factory)
         Assert.Equal(HttpStatusCode.Conflict, thirdKey.StatusCode);
         await Post<CreateApiKeyResponse>(owner, "api-keys", new { name = "other-key", instanceId = second.Id });
 
-        using var revealed = await owner.PostAsJsonAsync($"/api/v1/api-keys/{key.Id}/reveal", new { });
+        using var revealed = await owner.PostAsJsonAsync($"/api/v1/api-keys/{key.Id}/reveal", new { password = "test-password-123" });
         Assert.Equal(HttpStatusCode.OK, revealed.StatusCode);
         Assert.Contains(key.PlaintextKey, await revealed.Content.ReadAsStringAsync());
         Assert.True(revealed.Headers.CacheControl?.NoStore);
@@ -72,6 +76,108 @@ public class WorkspaceTests(ApiTestFactory factory)
         Assert.Equal(HttpStatusCode.Forbidden, otherMessages.StatusCode);
         using var keyReveal = await project.PostAsJsonAsync($"/api/v1/api-keys/{key.Id}/reveal", new { });
         Assert.Equal(HttpStatusCode.Unauthorized, keyReveal.StatusCode);
+    }
+
+    private async Task<AuthResponse> SignInDeveloper(HttpClient client)
+    {
+        using var scope = factory.Services.CreateScope();
+        var auth = scope.ServiceProvider.GetRequiredService<IAuthService>();
+        var session = (await auth.RegisterAsync(new RegisterRequest(
+            $"{Guid.NewGuid():N}@example.org", "test-password-123", "Developer", null), default)).Value!;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        return session;
+    }
+
+    [Fact]
+    public async Task Legacy_envelopes_reveal_and_rotate_once_even_with_matching_key_ids()
+    {
+        using var client = factory.CreateClient();
+        await SignInDeveloper(client);
+        await Post<InstanceDto>(client, "instances", new { name = "legacy" });
+        var key = await Post<CreateApiKeyResponse>(client, "api-keys", new { name = "legacy" });
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var hooks = scope.ServiceProvider.GetRequiredService<IWebhookSecretProtector>();
+        var protector = scope.ServiceProvider.GetRequiredService<IApiKeySecretProtector>();
+        var row = await db.ApiKeys.SingleAsync(k => k.Id == key.Id);
+        row.ProtectedKey = hooks.Protect($"gateway-api-key:{key.Id:N}:{key.PlaintextKey}");
+        await db.SaveChangesAsync();
+        var path = $"api-keys/{key.Id}/reveal";
+        var password = new { password = "test-password-123" };
+        Assert.Contains(key.PlaintextKey, (await Post<System.Text.Json.JsonElement>(client, path, password)).ToString());
+        Assert.Equal(1, await ApiKeyEnvelopeRotation.RotateAsync(db, protector));
+        Assert.Equal(0, await ApiKeyEnvelopeRotation.RotateAsync(db, protector));
+        Assert.Equal(key.PlaintextKey, protector.Unprotect(key.Id, row.ProtectedKey!, out var stale));
+        Assert.False(stale);
+        Assert.Contains(key.PlaintextKey, (await Post<System.Text.Json.JsonElement>(client, path, password)).ToString());
+    }
+
+    [Fact]
+    public async Task Password_failures_consume_owner_limit_and_audit_never_contains_secrets()
+    {
+        using var client = factory.CreateClient();
+        var owner = await SignInDeveloper(client);
+        await Post<InstanceDto>(client, "instances", new { name = "audit" });
+        var key = await Post<CreateApiKeyResponse>(client, "api-keys", new { name = "audit" });
+        var path = $"/api/v1/api-keys/{key.Id}/reveal";
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        var envelope = (await db.ApiKeys.AsNoTracking().SingleAsync(k => k.Id == key.Id)).ProtectedKey!;
+        foreach (var password in new[] { "", "wrong", "wrong", "wrong" })
+        {
+            using var denied = await client.PostAsJsonAsync(path, new { password });
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+            Assert.Contains("FORBIDDEN", await denied.Content.ReadAsStringAsync());
+        }
+        var valid = new { password = "test-password-123" };
+        using var success = await client.PostAsJsonAsync(path, valid);
+        success.EnsureSuccessStatusCode();
+        using var limited = await client.PostAsJsonAsync(path, valid);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.Contains("RATE_LIMITED", await limited.Content.ReadAsStringAsync());
+        Assert.True(limited.Headers.RetryAfter?.Delta > TimeSpan.Zero);
+        using var other = factory.CreateClient();
+        await SignInDeveloper(other);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsJsonAsync(path, valid)).StatusCode);
+        await Post<bool>(client, $"api-keys/{key.Id}/revoke", new { });
+        var logs = await db.AuditLogs.Where(a => a.UserId == owner.User.Id && a.Action.StartsWith("api-key.")).ToListAsync();
+        Assert.Contains(logs, a => a.Action == "api-key.create");
+        Assert.Contains(logs, a => a.Action == "api-key.revoke");
+        Assert.Equal(4, logs.Count(a => a.Details!.Contains("outcome=403")));
+        Assert.Contains(logs, a => a.Details!.Contains("outcome=200"));
+        Assert.Contains(logs, a => a.Details!.Contains("outcome=429"));
+        Assert.All(logs, a =>
+        {
+            Assert.Contains(key.Id.ToString(), a.Details);
+            Assert.DoesNotContain(key.PlaintextKey, a.Details);
+            Assert.DoesNotContain(envelope, a.Details);
+            Assert.DoesNotContain(valid.password, a.Details);
+        });
+    }
+
+    [Fact]
+    public async Task Show_once_disables_reveal_and_preserves_only_existing_envelopes()
+    {
+        using var client = factory.CreateClient();
+        await SignInDeveloper(client);
+        await Post<InstanceDto>(client, "instances", new { name = "private" });
+        var old = await Post<CreateApiKeyResponse>(client, "api-keys", new { name = "old" });
+        var options = factory.Services.GetRequiredService<ApiKeyOptions>();
+        using var disabled = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services => services.AddSingleton(options with { AllowReveal = false })));
+        using var once = disabled.CreateClient();
+        once.DefaultRequestHeaders.Authorization = client.DefaultRequestHeaders.Authorization;
+        var key = await Post<CreateApiKeyResponse>(once, "api-keys", new { name = "once" });
+        Assert.NotEmpty(key.PlaintextKey);
+        var list = await once.GetFromJsonAsync<Envelope<ApiKeyDto[]>>("/api/v1/api-keys");
+        Assert.All(list!.Data, k => Assert.False(k.CanReveal));
+        using var denied = await once.PostAsJsonAsync($"/api/v1/api-keys/{old.Id}/reveal", new { password = "test-password-123" });
+        Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+        Assert.Contains("KEY_REVEAL_UNAVAILABLE", await denied.Content.ReadAsStringAsync());
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        Assert.Null((await db.ApiKeys.SingleAsync(k => k.Id == key.Id)).ProtectedKey);
+        Assert.NotNull((await db.ApiKeys.SingleAsync(k => k.Id == old.Id)).ProtectedKey);
     }
 
     [Fact]

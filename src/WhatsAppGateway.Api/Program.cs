@@ -155,7 +155,14 @@ if (string.IsNullOrWhiteSpace(apiKeySecret) || Encoding.UTF8.GetByteCount(apiKey
 {
     throw new InvalidOperationException("Set API_KEY_HASH_SECRET to a non-placeholder secret of at least 32 bytes.");
 }
-builder.Services.AddSingleton(new ApiKeyOptions(apiKeySecret));
+var keySecurity = builder.Configuration.GetSection(ApiKeySecurityOptions.SectionName).Get<ApiKeySecurityOptions>() ?? new();
+if (string.IsNullOrWhiteSpace(keySecurity.EncryptionKeyBase64))
+{
+    keySecurity.EncryptionKeyBase64 = builder.Configuration["API_KEY_ENCRYPTION_KEY"];
+}
+builder.Services.AddSingleton(Options.Create(keySecurity));
+builder.Services.AddSingleton<IApiKeySecretProtector, ApiKeySecretProtector>();
+builder.Services.AddSingleton(new ApiKeyOptions(apiKeySecret, keySecurity.AllowReveal));
 builder.Services.AddScoped<IApiKeyService, ApiKeyService>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
 builder.Services.AddSingleton<EngineEventFailures>();
@@ -326,6 +333,8 @@ builder.Services.AddSwaggerGen(options =>
 });
 
 var app = builder.Build();
+// Validate both encryption rings even when reveal is disabled or workers are off.
+_ = app.Services.GetRequiredService<IApiKeySecretProtector>();
 
 // ---------- Database migrations / bootstrap ----------
 // Production runs migrations as a separate deployment step.
@@ -337,6 +346,16 @@ if (migrateOnly || app.Configuration.GetValue<bool>("Database:MigrateOnStartup")
 }
 
 if (migrateOnly) return;
+
+if (args.FirstOrDefault() == "rotate-api-key-envelopes")
+{
+    using var scope = app.Services.CreateScope();
+    var rotated = await ApiKeyEnvelopeRotation.RotateAsync(
+        scope.ServiceProvider.GetRequiredService<GatewayDbContext>(),
+        scope.ServiceProvider.GetRequiredService<IApiKeySecretProtector>());
+    Console.WriteLine($"Re-encrypted {rotated} API key envelopes.");
+    return;
+}
 
 if (args.FirstOrDefault() == "rotate-webhook-secrets")
 {
@@ -350,12 +369,6 @@ if (args.FirstOrDefault() == "rotate-webhook-secrets")
     {
         hook.SecretHash = protector.Protect(protector.Unprotect(hook.SecretHash));
         rotated++;
-    }
-    var keys = await db.ApiKeys.FromSqlRaw(
-        """SELECT * FROM "ApiKeys" WHERE "ProtectedKey" IS NOT NULL FOR UPDATE""").ToListAsync();
-    foreach (var key in keys.Where(key => protector.NeedsRotation(key.ProtectedKey!)))
-    {
-        key.ProtectedKey = protector.Protect(protector.Unprotect(key.ProtectedKey!));
     }
     await db.SaveChangesAsync();
     await transaction.CommitAsync();
@@ -421,8 +434,8 @@ app.UseStaticFiles();
 app.UseRouting();
 app.Use(async (context, next) =>
 {
-    // Only send endpoints need a validated identity before the limiter runs.
-    if (context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == GatewayRateLimiting.SendMessage)
+    // Send and reveal endpoints need a validated identity before the limiter runs.
+    if (context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName is GatewayRateLimiting.SendMessage or GatewayRateLimiting.KeyReveal)
     {
         var authentication = await context.AuthenticateAsync();
         if (authentication.Succeeded)
@@ -433,6 +446,7 @@ app.Use(async (context, next) =>
 
     await next(context);
 });
+app.UseMiddleware<KeyRevealAuditMiddleware>();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

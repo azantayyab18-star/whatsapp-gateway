@@ -53,6 +53,10 @@ async function request(path, body, token) {
 }
 
 export const authenticate = (path, body) => request("auth/" + path, body);
+export function revealKey(id, password) {
+  return api("api-keys/" + id + "/reveal", { password });
+}
+
 export async function api(path, body) {
   const original = session;
   try {

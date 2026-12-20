@@ -49,6 +49,8 @@ public class GatewayApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     async Task IAsyncLifetime.InitializeAsync()
     {
         await _postgres.StartAsync();
+        Environment.SetEnvironmentVariable("API_KEY_ENCRYPTION_KEY", Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+        Environment.SetEnvironmentVariable("WEBHOOK_SECRET_ENCRYPTION_KEY", Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
         Environment.SetEnvironmentVariable("API_KEY_HASH_SECRET", "test-key-hash-secret-for-gateway-factory");
         Environment.SetEnvironmentVariable("JWT_SECRET", "test-only-signing-secret-for-gateway-factory");
         Environment.SetEnvironmentVariable(ConnectionStringEnvVar, _postgres.GetConnectionString());
@@ -59,6 +61,8 @@ public class GatewayApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         Environment.SetEnvironmentVariable(ConnectionStringEnvVar, null);
         Environment.SetEnvironmentVariable(BackgroundWorkersEnabledEnvVar, null);
+        Environment.SetEnvironmentVariable("API_KEY_ENCRYPTION_KEY", null);
+        Environment.SetEnvironmentVariable("WEBHOOK_SECRET_ENCRYPTION_KEY", null);
         await _postgres.DisposeAsync();
         await base.DisposeAsync();
     }

@@ -6,7 +6,7 @@ A self-hosted developer testing service with a React dashboard, an ASP.NET Core 
 
 ## Run locally
 
-1. Install Docker with Compose. Copy `.env.example` to `.env`. Set your database password and generate independent secrets for `JWT_SECRET`, `API_KEY_HASH_SECRET` and `WEBHOOK_SECRET_ENCRYPTION_KEY` with `openssl rand -base64 32`. Use `ENGINE_MODE=real` to link a phone or `simulated` for engine tests.
+1. Install Docker with Compose. Copy `.env.example` to `.env`. Set your database password and generate independent secrets for `JWT_SECRET`, `API_KEY_HASH_SECRET`, `API_KEY_ENCRYPTION_KEY` and `WEBHOOK_SECRET_ENCRYPTION_KEY` with `openssl rand -base64 32`. Use `ENGINE_MODE=real` to link a phone or `simulated` for engine tests.
 2. For local development, run `ASPNETCORE_ENVIRONMENT=Development docker compose up --build -d`. The local override applies database migrations and maps PostgreSQL to loopback. Without the environment override, the API defaults to Production and requires a signup policy.
 3. Open **http://localhost:8080** and create an account. Under **Connections**, create an instance, click **Connect WhatsApp**, then scan its QR from **Linked devices** on your phone.
 4. Under **API keys**, create a key under the paired instance. Use **Copy API key** and **Copy instance ID** in the dashboard. Under **Messages**, choose your instance and either send immediately or select a local delivery time. Keep the instance paired and the gateway running for automatic sends.

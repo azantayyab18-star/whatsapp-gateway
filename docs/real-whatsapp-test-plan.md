@@ -12,7 +12,7 @@ docker compose logs -f whatsapp-engine api   # optional, in a second terminal
 ```
 
 The API applies database migrations on startup (`Database__MigrateOnStartup`).
-`.env` must define `POSTGRES_PASSWORD`, `JWT_SECRET`, `API_KEY_HASH_SECRET` and
+`.env` must define `POSTGRES_PASSWORD`, `JWT_SECRET`, `API_KEY_HASH_SECRET`, `API_KEY_ENCRYPTION_KEY` and
 `WEBHOOK_SECRET_ENCRYPTION_KEY` (see `.env.example`).
 
 ## 2. Create an API key (once)

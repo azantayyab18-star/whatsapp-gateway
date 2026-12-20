@@ -6,7 +6,10 @@ using WhatsAppGateway.Infrastructure.Configuration;
 
 namespace WhatsAppGateway.Infrastructure.Security;
 
-public class AesGcmWebhookSecretProtector : IWebhookSecretProtector
+public class AesGcmWebhookSecretProtector(IOptions<WebhookSecurityOptions> options)
+    : AesGcmSecretProtector(options.Value), IWebhookSecretProtector;
+
+public abstract class AesGcmSecretProtector
 {
     private const int NonceSizeBytes = 12;
     private const int TagSizeBytes = 16;
@@ -15,18 +18,18 @@ public class AesGcmWebhookSecretProtector : IWebhookSecretProtector
     private readonly string _currentKeyId;
     private readonly string _legacyKeyId;
 
-    public AesGcmWebhookSecretProtector(IOptions<WebhookSecurityOptions> options)
+    protected AesGcmSecretProtector(EncryptionOptions options)
     {
-        _currentKeyId = options.Value.CurrentKeyId;
-        _legacyKeyId = options.Value.LegacyKeyId ?? _currentKeyId;
-        foreach (var (id, value) in options.Value.PreviousKeys)
+        _currentKeyId = options.CurrentKeyId;
+        _legacyKeyId = options.LegacyKeyId ?? _currentKeyId;
+        foreach (var (id, value) in options.PreviousKeys)
         {
             AddKey(id, value);
         }
-        AddKey(_currentKeyId, options.Value.EncryptionKeyBase64);
+        AddKey(_currentKeyId, options.EncryptionKeyBase64);
         if (!_keys.ContainsKey(_legacyKeyId))
         {
-            throw new InvalidOperationException("WebhookSecurity:LegacyKeyId must identify a configured key.");
+            throw new InvalidOperationException("LegacyKeyId must identify a configured key.");
         }
     }
 
@@ -34,20 +37,25 @@ public class AesGcmWebhookSecretProtector : IWebhookSecretProtector
     {
         if (string.IsNullOrWhiteSpace(id) || id.Length > 32 || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '_'))
         {
-            throw new InvalidOperationException("Webhook encryption key IDs must be 1–32 letters, digits, dashes, or underscores.");
+            throw new InvalidOperationException("Encryption key IDs must be 1–32 letters, digits, dashes, or underscores.");
         }
 
         var key = new byte[32];
         if (value is null || !Convert.TryFromBase64String(value, key, out var written) || written != key.Length)
         {
-            throw new InvalidOperationException("Webhook encryption keys must be base64-encoded 32-byte values.");
+            throw new InvalidOperationException("Encryption keys must be base64-encoded 32-byte values.");
         }
 
         if (!_keys.TryAdd(id, key))
         {
-            throw new InvalidOperationException("Webhook encryption key IDs must be unique.");
+            throw new InvalidOperationException("Encryption key IDs must be unique.");
         }
     }
+
+    protected IEnumerable<byte[]> Keys => _keys.Values;
+
+    internal bool ContainsKeyMaterial(byte[] candidate) =>
+        Keys.Any(key => CryptographicOperations.FixedTimeEquals(key, candidate));
 
     public bool NeedsRotation(string protectedSecret) =>
         !protectedSecret.StartsWith(_currentKeyId + ":", StringComparison.Ordinal);
@@ -78,12 +86,12 @@ public class AesGcmWebhookSecretProtector : IWebhookSecretProtector
         var keyId = separator < 0 ? _legacyKeyId : protectedSecret[..separator];
         if (!_keys.TryGetValue(keyId, out var key))
         {
-            throw new CryptographicException("Unknown webhook encryption key ID.");
+            throw new CryptographicException("Unknown encryption key ID.");
         }
         var combined = Convert.FromBase64String(protectedSecret[(separator + 1)..]);
         if (combined.Length < NonceSizeBytes + TagSizeBytes)
         {
-            throw new CryptographicException("Stored webhook secret is malformed (too short).");
+            throw new CryptographicException("Stored secret is malformed (too short).");
         }
 
         var nonce = combined.AsSpan(0, NonceSizeBytes);

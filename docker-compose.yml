@@ -66,6 +66,9 @@ services:
       API_KEY_HASH_SECRET: ${API_KEY_HASH_SECRET:?API_KEY_HASH_SECRET is required}
       # Phase 7 — AES-256-GCM key used to encrypt webhook secrets at rest
       # (see docs/security.md). Generate with: openssl rand -base64 32
+      API_KEY_ENCRYPTION_KEY: ${API_KEY_ENCRYPTION_KEY:?API_KEY_ENCRYPTION_KEY is required}
+      ApiKeySecurity__AllowReveal: ${ApiKeySecurity__AllowReveal:-true}
+      ApiKeySecurity__CurrentKeyId: ${ApiKeySecurity__CurrentKeyId:-v1}
       WEBHOOK_SECRET_ENCRYPTION_KEY: ${WEBHOOK_SECRET_ENCRYPTION_KEY:?WEBHOOK_SECRET_ENCRYPTION_KEY is required}
     ports:
       - "127.0.0.1:8080:8080"

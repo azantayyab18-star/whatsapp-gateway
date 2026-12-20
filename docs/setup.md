@@ -4,7 +4,10 @@ Quick start with Docker (recommended):
 
 1. Clone the repo.
 2. `cp .env.example .env` and fill in real values (`POSTGRES_PASSWORD`,
-   `JWT_SECRET`, `API_KEY_HASH_SECRET`, `WEBHOOK_SECRET_ENCRYPTION_KEY`).
+   `JWT_SECRET`, `API_KEY_HASH_SECRET`, `API_KEY_ENCRYPTION_KEY`, `WEBHOOK_SECRET_ENCRYPTION_KEY`).
+   Generate each secret separately with `openssl rand -base64 32`. Keep the API key encryption
+   key independent of webhook keys. The Oracle override inherits these variables from the base file.
+   Set `ApiKeySecurity__AllowReveal=false` for the safest show-once mode.
 3. `ASPNETCORE_ENVIRONMENT=Development docker compose up -d --build` starts postgres, the WhatsApp engine
    (`ENGINE_MODE=real`) and the API on `http://localhost:8080`. The API
    applies migrations on startup via the local override, which publishes PostgreSQL on loopback.
@@ -13,6 +16,10 @@ Quick start with Docker (recommended):
 5. Pair a phone: `./scripts/pair-whatsapp.ps1 -ApiKey <key>`. See
    [real-whatsapp-test-plan.md](real-whatsapp-test-plan.md) for the full
    walkthrough.
+
+When upgrading, retain the original webhook key and set the new `API_KEY_ENCRYPTION_KEY`
+before starting the API. After migrations, run `docker compose run --rm api rotate-api-key-envelopes`
+with the new image before retiring any webhook key. See [security](security.md) for rotation.
 
 Running pieces outside Docker:
 
