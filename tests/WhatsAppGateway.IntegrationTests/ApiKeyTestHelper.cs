@@ -5,12 +5,6 @@ using WhatsAppGateway.Application.Interfaces;
 
 namespace WhatsAppGateway.IntegrationTests;
 
-// ApiKeysController.Create is itself behind [Authorize] (see its file for
-// why), so tests can't obtain their first key through the real HTTP
-// pipeline — there is currently no bootstrap route (a real, flagged gap;
-// see the Phase 5 report). Resolving IApiKeyService directly from the
-// factory's DI container is test *setup* (arrange phase) only; the actual
-// behavior every test exercises still goes through real HTTP.
 public static class ApiKeyTestHelper
 {
     public static async Task<(HttpClient Client, Guid ApiKeyId)> CreateAuthenticatedClientAsync(

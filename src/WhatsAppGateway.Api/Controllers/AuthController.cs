@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.RateLimiting;
+using WhatsAppGateway.Api.Middleware;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WhatsAppGateway.Api.Extensions;
@@ -11,14 +13,17 @@ namespace WhatsAppGateway.Api.Controllers;
 public class AuthController(IAuthService auth) : TenantController
 {
     [HttpPost("register")]
+    [EnableRateLimiting(GatewayRateLimiting.Registration)]
     public async Task<IActionResult> Register(RegisterRequest request, CancellationToken ct) =>
         (await auth.RegisterAsync(request, ct)).ToActionResult(201);
 
     [HttpPost("login")]
+    [EnableRateLimiting(GatewayRateLimiting.LoginAndRefresh)]
     public async Task<IActionResult> Login(LoginRequest request, CancellationToken ct) =>
         (await auth.LoginAsync(request, ct)).ToActionResult();
 
     [HttpPost("refresh")]
+    [EnableRateLimiting(GatewayRateLimiting.LoginAndRefresh)]
     public async Task<IActionResult> Refresh(RefreshTokenRequest request, CancellationToken ct) =>
         (await auth.RefreshAsync(request, ct)).ToActionResult();
 

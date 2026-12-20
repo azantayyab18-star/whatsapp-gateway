@@ -2,12 +2,6 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace WhatsAppGateway.Api.HealthChecks;
 
-// Deferred in Phase 1/5 comments until IWhatsAppEngine had a real
-// HTTP-backed implementation — Phase 6 is that point. Uses its own small
-// named HttpClient (registered in Program.cs) rather than reusing
-// WhatsMeowEngineClient's typed client, so a health-check failure can never
-// be confused with (or interfere with) an actual engine operation's
-// HttpClient state.
 public class EngineHealthCheck : IHealthCheck
 {
     private readonly HttpClient _http;

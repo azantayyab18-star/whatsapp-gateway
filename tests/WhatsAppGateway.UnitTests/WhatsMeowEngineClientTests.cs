@@ -7,10 +7,6 @@ using Xunit;
 
 namespace WhatsAppGateway.UnitTests;
 
-// Exercises WhatsMeowEngineClient's failure-translation logic without a
-// running engine or Docker — deterministic and fast, per Step 16's "use
-// mocks/fakes for provider unit tests." EngineIntegrationTests (in the
-// integration test project) covers the real, running-engine round trip.
 public class WhatsMeowEngineClientTests
 {
     private sealed class FakeHandler : HttpMessageHandler
@@ -86,7 +82,6 @@ public class WhatsMeowEngineClientTests
         result.Error!.Code.Should().Be(ErrorCodes.WhatsAppEngineUnavailable);
     }
 
-    // --- Phase 8, Step 10: distinguishable engine failures ---
 
     [Fact]
     public async Task A_404_from_the_engine_is_translated_to_a_distinct_session_not_found_error()
@@ -153,7 +148,6 @@ public class WhatsMeowEngineClientTests
         result.Value.PhoneNumber.Should().Be("923001234567");
     }
 
-    // --- Phase 7: GetPendingEventsAsync ---
 
     [Fact]
     public async Task GetPendingEventsAsync_parses_an_empty_array_as_zero_events_not_an_error()

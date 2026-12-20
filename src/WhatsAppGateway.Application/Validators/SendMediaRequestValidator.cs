@@ -22,7 +22,6 @@ public class SendMediaRequestValidator : AbstractValidator<SendMediaRequest>
         RuleFor(x => x.FileName).MaximumLength(255);
         RuleFor(x => x.MimeType).MaximumLength(255);
 
-        // Phase 8, Step 2 — matches MessageConfiguration's column length.
         RuleFor(x => x.ClientMessageId).MaximumLength(255);
     }
 

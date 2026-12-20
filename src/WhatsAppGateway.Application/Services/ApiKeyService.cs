@@ -1,3 +1,4 @@
+using WhatsAppGateway.Application.Configuration;
 using System.Security.Cryptography;
 using System.Text;
 using FluentValidation;
@@ -16,10 +17,13 @@ public class ApiKeyService : IApiKeyService
     private readonly IApiKeyRepository _repository;
     private readonly IValidator<CreateApiKeyRequest> _createValidator;
 
-    public ApiKeyService(IApiKeyRepository repository, IValidator<CreateApiKeyRequest> createValidator)
+    private readonly byte[] _hashKey;
+
+    public ApiKeyService(IApiKeyRepository repository, IValidator<CreateApiKeyRequest> createValidator, ApiKeyOptions options)
     {
         _repository = repository;
         _createValidator = createValidator;
+        _hashKey = Encoding.UTF8.GetBytes(options.HashSecret);
     }
 
     public async Task<Result<CreateApiKeyResponse>> CreateAsync(
@@ -35,9 +39,10 @@ public class ApiKeyService : IApiKeyService
         var apiKey = new ApiKey
         {
             UserId = userId,
+            InstanceId = request.InstanceId,
             Name = request.Name,
             KeyPrefix = prefix,
-            KeyHash = Hash(secret),
+            KeyHash = Convert.ToHexString(Hash(Encoding.UTF8.GetBytes(secret))),
             ExpiresAt = request.ExpiresAt
         };
 
@@ -50,7 +55,7 @@ public class ApiKeyService : IApiKeyService
     {
         var keys = await _repository.GetAllAsync(userId, ct);
         return Result<IReadOnlyList<ApiKeyDto>>.Success(keys.Select(k =>
-            new ApiKeyDto(k.Id, k.Name, k.KeyPrefix, k.CreatedAt, k.ExpiresAt, k.RevokedAt)).ToList());
+            new ApiKeyDto(k.Id, k.Name, k.KeyPrefix, k.CreatedAt, k.ExpiresAt, k.RevokedAt, k.InstanceId, k.ProtectedKey != null)).ToList());
     }
 
     public async Task<Result<bool>> RevokeAsync(Guid userId, Guid apiKeyId, CancellationToken ct)
@@ -75,14 +80,21 @@ public class ApiKeyService : IApiKeyService
 
         var (prefix, secret) = (parts[0], parts[1]);
         var candidates = await _repository.GetActiveByPrefixAsync(prefix, ct);
-        var presentedHashBytes = Convert.FromHexString(Hash(secret));
+        var material = Encoding.UTF8.GetBytes(secret);
+        var presentedHashBytes = Hash(material);
+        var legacyHash = SHA256.HashData(material);
 
         foreach (var candidate in candidates)
         {
             var candidateHashBytes = Convert.FromHexString(candidate.KeyHash);
             if (CryptographicOperations.FixedTimeEquals(candidateHashBytes, presentedHashBytes))
             {
-                return Result<ValidatedApiKey>.Success(new ValidatedApiKey(candidate.Id, candidate.UserId));
+                return Result<ValidatedApiKey>.Success(new ValidatedApiKey(candidate.Id, candidate.UserId, candidate.InstanceId));
+            }
+            if (CryptographicOperations.FixedTimeEquals(candidateHashBytes, legacyHash) &&
+                await _repository.UpgradeHashAsync(candidate.Id, candidate.KeyHash, Convert.ToHexString(presentedHashBytes), ct))
+            {
+                return Result<ValidatedApiKey>.Success(new ValidatedApiKey(candidate.Id, candidate.UserId, candidate.InstanceId));
             }
         }
 
@@ -100,6 +112,5 @@ public class ApiKeyService : IApiKeyService
         Convert.ToBase64String(RandomNumberGenerator.GetBytes(byteCount))
             .Replace("+", "").Replace("/", "").Replace("=", "");
 
-    private static string Hash(string secret) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
+    private byte[] Hash(byte[] secret) => HMACSHA256.HashData(_hashKey, secret);
 }

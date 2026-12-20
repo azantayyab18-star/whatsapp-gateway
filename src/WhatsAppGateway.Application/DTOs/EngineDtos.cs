@@ -17,10 +17,4 @@ public sealed record EngineSendMediaRequest(
     string? MimeType,
     bool AsDocument);
 
-// Phase 7 — one event the engine has produced (currently only
-// "message.received" is actually acted on; see IEngineEventProcessor).
-// PayloadJson is left as raw JSON text rather than a strongly-typed shape
-// here, since different event types will have different payload shapes and
-// this DTO is the one common envelope across all of them — the processor
-// deserializes PayloadJson per event Type.
 public sealed record EngineEvent(string Id, Guid InstanceId, string Type, string PayloadJson, DateTime OccurredAt);

@@ -7,7 +7,11 @@ public class ApiKey
     public User? User { get; set; }
     public string Name { get; set; } = default!;
 
-    // Hash only. The plaintext key is shown to the caller exactly once, at creation time.
+    public Guid? InstanceId { get; set; }
+    public Instance? Instance { get; set; }
+    public string? ProtectedKey { get; set; }
+
+    // Authentication uses the hash, even when a separate encrypted copy is available.
     public string KeyHash { get; set; } = default!;
     public string KeyPrefix { get; set; } = default!;
 

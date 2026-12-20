@@ -7,11 +7,6 @@ namespace WhatsAppGateway.Api.Extensions;
 // so controllers stay thin and never build error JSON by hand.
 public static class ResultExtensions
 {
-    // successStatusCode defaults to 200 (existing behavior, unchanged for any
-    // caller that doesn't specify one). Controllers pass 201 for creation and
-    // 204 for deletion, per Phase 5's Result<T>-to-HTTP mapping — the error
-    // side is untouched, since AppError.HttpStatus already carries the right
-    // code for every failure case (404/409/400/401/403/429/503/500).
     public static IActionResult ToActionResult<T>(this Result<T> result, int successStatusCode = 200)
     {
         if (result.IsSuccess)

@@ -1,12 +1,31 @@
-let session = JSON.parse(sessionStorage.getItem("gateway.session") || "null");
+const sessionKey = "gateway.session";
+
+function readSession() {
+  try {
+    const saved = JSON.parse(window.sessionStorage.getItem(sessionKey));
+    return typeof saved?.accessToken === "string" &&
+      typeof saved?.refreshToken === "string" &&
+      typeof saved?.user?.id === "string"
+      ? saved
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+let session = readSession();
 let refreshing;
 export function current() {
   return session;
 }
 export function save(value) {
   session = value;
-  if (value) sessionStorage.setItem("gateway.session", JSON.stringify(value));
-  else sessionStorage.removeItem("gateway.session");
+  try {
+    if (value) window.sessionStorage.setItem(sessionKey, JSON.stringify(value));
+    else window.sessionStorage.removeItem(sessionKey);
+  } catch {
+    // Keep the current session in memory when the browser blocks storage.
+  }
   window.dispatchEvent(new Event("gateway-session"));
 }
 

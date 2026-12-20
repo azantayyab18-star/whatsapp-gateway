@@ -7,42 +7,14 @@ using Xunit;
 
 namespace WhatsAppGateway.IntegrationTests;
 
-// Separate from GatewayApiFactory (Phase 1/2), which deliberately uses a
-// non-functional placeholder connection string because HealthEndpointTests
-// only hits the static /api/v1/health controller. Phase 5's controllers
-// genuinely read/write through EF Core, so this factory boots a real,
-// ephemeral Postgres container instead. Same env-var timing fix as
-// GatewayApiFactory: Program.cs reads its connection string in top-level
-// statements before Build(), so the connection string has to be a real OS
-// environment variable set before the host is ever created, not a
-// ConfigureWebHost/ConfigureAppConfiguration override (which is merged in
-// too late to reach that early read).
-//
 public class ApiTestFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private const string ConnectionStringEnvVar = "ConnectionStrings__Default";
     private const string EngineBaseUrlEnvVar = "WhatsAppEngine__BaseUrl";
 
-    // Phase 7 — AesGcmWebhookSecretProtector requires a configured 32-byte
-    // key (see WebhookSecurityOptions); WebhooksApiTests/WebhookDeliveriesApiTests
-    // exercise WebhookService, which now depends on it. A fixed test-only
-    // key (never used outside this factory) rather than leaving it unset —
-    // leaving it unset would make every webhook-registration test fail with
-    // AesGcmWebhookSecretProtector's fail-fast "no key configured" error,
-    // which is correct behavior in production but not what these tests are
-    // about.
     private const string WebhookEncryptionKeyEnvVar = "WebhookSecurity__EncryptionKeyBase64";
     private const string TestWebhookEncryptionKeyBase64 = "MDEyMzQ1Njc4OUFCQ0RFRjAxMjM0NTY3ODlBQkNERUY=";
 
-    // Phase 7 — these API tests assert on WebhookDelivery rows directly
-    // (pending/retryable counts, Success/NextAttemptAt state), which the
-    // real WebhookDeliveryWorker would otherwise race to claim and mutate
-    // out from under a running assertion — and it would attempt genuine
-    // outbound HTTP calls to whatever fixture URLs the tests register
-    // (e.g. https://bimbo.example.com/webhook), which is neither hermetic
-    // nor deterministic. WebhookDeliveryWorker/EngineEventPollingWorker get
-    // their own focused tests instead (see WebhookDeliveryWorkerTests /
-    // EngineEventProcessorTests) rather than running incidentally here.
     private const string BackgroundWorkersEnabledEnvVar = "BackgroundWorkers__Enabled";
 
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:16-alpine")
@@ -55,6 +27,7 @@ public class ApiTestFactory : WebApplicationFactory<Program>, IAsyncLifetime
     async Task IAsyncLifetime.InitializeAsync()
     {
         await _postgres.StartAsync();
+        Environment.SetEnvironmentVariable("API_KEY_HASH_SECRET", "test-key-hash-secret-for-gateway-factory");
         Environment.SetEnvironmentVariable("JWT_SECRET", "test-only-signing-secret-for-gateway-factory");
         Environment.SetEnvironmentVariable(ConnectionStringEnvVar, _postgres.GetConnectionString());
 
@@ -77,6 +50,8 @@ public class ApiTestFactory : WebApplicationFactory<Program>, IAsyncLifetime
         using var scope = Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
         await context.Database.MigrateAsync();
+        await context.Users.Where(u => u.Id == Guid.Empty)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.MaxInstances, 100));
     }
 
     async Task IAsyncLifetime.DisposeAsync()

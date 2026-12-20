@@ -22,7 +22,7 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.CreatedAt).IsRequired().HasColumnType("timestamp with time zone");
         builder.Property(u => u.LastLoginAt).HasColumnType("timestamp with time zone");
         builder.Property(u => u.DailyMessageLimit).IsRequired().HasDefaultValue(100);
-        builder.Property(u => u.MaxInstances).IsRequired().HasDefaultValue(1);
+        builder.Property(u => u.MaxInstances).IsRequired().HasDefaultValue(2);
 
         builder.HasIndex(u => u.Email).IsUnique();
         builder.HasIndex(u => u.NormalizedEmail).IsUnique();

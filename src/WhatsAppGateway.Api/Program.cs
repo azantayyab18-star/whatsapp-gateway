@@ -1,3 +1,7 @@
+using System.Net;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -39,43 +43,23 @@ builder.Host.UseSerilog((context, services, configuration) => configuration
 // ---------- MVC / Controllers ----------
 builder.Services.AddControllers();
 
-// ---------- Validation ----------
-// AddFluentValidationAutoValidation() (registered in Phase 1, before any
-// controller existed) would intercept invalid [FromBody] models before a
-// controller action ever runs, returning ASP.NET's default
-// ValidationProblemDetails shape — a second, competing error format
-// alongside Result<T>/AppError's {success:false,error:{code,message}},
-// even though the status code happens to match. Removed for that reason:
-// every Phase 4 service already injects IValidator<T> and calls it itself,
-// producing a proper AppError.BadRequest(ErrorCodes.ValidationFailed, ...)
-// through the one existing system. AddValidatorsFromAssembly stays — it's
-// what registers IValidator<T> in DI for those services to consume.
 builder.Services.AddValidatorsFromAssembly(typeof(CreateInstanceRequestValidator).Assembly);
 
 // ---------- Options ----------
 builder.Services.Configure<WhatsAppEngineOptions>(
     builder.Configuration.GetSection(WhatsAppEngineOptions.SectionName));
 
-// Phase 7 options. WebhookSecurityOptions' key is deliberately not given a
-// fallback default here — a missing/blank key must fail fast (via
-// AesGcmWebhookSecretProtector's constructor) rather than silently run
-// unencrypted or with a guessable key. Same dual-source pattern as the
-// database connection string above: WebhookSecurity:EncryptionKeyBase64
-// (or its WebhookSecurity__EncryptionKeyBase64 env-var form) first,
-// falling back to the plain WEBHOOK_SECRET_ENCRYPTION_KEY env var some
-// deployments may prefer (matching the existing
-// API_KEY_HASH_SECRET/JWT_SECRET convention in docker-compose.yml).
 var webhookEncryptionKey = builder.Configuration["WebhookSecurity:EncryptionKeyBase64"];
 if (string.IsNullOrWhiteSpace(webhookEncryptionKey))
 {
     webhookEncryptionKey = Environment.GetEnvironmentVariable("WEBHOOK_SECRET_ENCRYPTION_KEY");
 }
-builder.Services.Configure<WebhookSecurityOptions>(o => o.EncryptionKeyBase64 = webhookEncryptionKey);
+builder.Services.Configure<WebhookSecurityOptions>(builder.Configuration.GetSection(WebhookSecurityOptions.SectionName));
+builder.Services.PostConfigure<WebhookSecurityOptions>(o => o.EncryptionKeyBase64 = webhookEncryptionKey);
 builder.Services.Configure<WebhookWorkerOptions>(
     builder.Configuration.GetSection(WebhookWorkerOptions.SectionName));
 builder.Services.Configure<EngineEventWorkerOptions>(
     builder.Configuration.GetSection(EngineEventWorkerOptions.SectionName));
-// Phase 8.
 builder.Services.Configure<MessageWorkerOptions>(
     builder.Configuration.GetSection(MessageWorkerOptions.SectionName));
 
@@ -149,6 +133,7 @@ builder.Services.AddScoped<IMessageService>(sp =>
         sp.GetRequiredService<IWhatsAppEngine>(),
         sp.GetRequiredService<IValidator<SendTextRequest>>(),
         sp.GetRequiredService<IValidator<SendMediaRequest>>(),
+        sp.GetRequiredService<ILogger<MessageService>>(),
         sp.GetRequiredService<IWebhookService>(),
         maxAttempts);
 });
@@ -164,12 +149,21 @@ builder.Services.AddScoped<IWebhookDeliveryService>(sp =>
     var maxAttempts = sp.GetRequiredService<IOptions<WebhookWorkerOptions>>().Value.MaxAttempts;
     return new WebhookDeliveryService(sp.GetRequiredService<IWebhookDeliveryRepository>(), maxAttempts);
 });
+var apiKeySecret = builder.Configuration["API_KEY_HASH_SECRET"];
+if (string.IsNullOrWhiteSpace(apiKeySecret) || Encoding.UTF8.GetByteCount(apiKeySecret) < 32 ||
+    apiKeySecret == "replace-with-a-different-long-random-string")
+{
+    throw new InvalidOperationException("Set API_KEY_HASH_SECRET to a non-placeholder secret of at least 32 bytes.");
+}
+builder.Services.AddSingleton(new ApiKeyOptions(apiKeySecret));
 builder.Services.AddScoped<IApiKeyService, ApiKeyService>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
+builder.Services.AddSingleton<EngineEventFailures>();
+builder.Services.AddScoped<IEngineEventTransaction, EngineEventTransaction>();
 builder.Services.AddScoped<IEngineEventProcessor, EngineEventProcessor>();
 
-// ---------- Webhook security & delivery (Phase 7) ----------
-builder.Services.AddSingleton<IWebhookSecretProtector, AesGcmWebhookSecretProtector>();
+builder.Services.AddSingleton<AesGcmWebhookSecretProtector>();
+builder.Services.AddSingleton<IWebhookSecretProtector>(sp => sp.GetRequiredService<AesGcmWebhookSecretProtector>());
 // Own typed HttpClient, deliberately separate from WhatsMeowEngineClient's —
 // these calls go to arbitrary third-party subscriber URLs, not the trusted
 // internal engine. No BaseAddress (target URL varies per webhook); a fixed
@@ -180,11 +174,6 @@ builder.Services.AddHttpClient<IWebhookDeliverySender, HttpWebhookDeliverySender
     client.Timeout = TimeSpan.FromSeconds(10);
 }).ConfigurePrimaryHttpMessageHandler(PublicWebhookTransport.Create);
 
-// ---------- Background workers (Phase 7) ----------
-// An explicit off switch (default on) rather than only relying on removing
-// the AddHostedService calls, so an operator — or an integration test
-// factory that wants a hermetic run — can disable them without a code
-// change. See ApiTestFactory/GatewayApiFactory for the test-side use.
 var backgroundWorkersEnabled = builder.Configuration.GetValue("BackgroundWorkers:Enabled", true);
 builder.Services.AddSingleton<WorkerHeartbeat>();
 if (backgroundWorkersEnabled)
@@ -203,7 +192,18 @@ if (string.IsNullOrWhiteSpace(secret) || Encoding.UTF8.GetByteCount(secret) < 32
 }
 var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
 builder.Services.AddSingleton(signingKey);
-builder.Services.AddSingleton(builder.Configuration.GetSection("Auth").Get<AuthOptions>() ?? new AuthOptions());
+var auth = builder.Configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>() ?? new AuthOptions();
+if (builder.Environment.IsProduction() && string.IsNullOrWhiteSpace(auth.InviteCode) && !auth.AllowOpenRegistration)
+{
+    throw new InvalidOperationException("Set Auth:InviteCode or explicitly enable Auth:AllowOpenRegistration in Production.");
+}
+if (auth.AccessTokenMinutes is < 1 or > 15)
+{
+    throw new InvalidOperationException("Set Auth:AccessTokenMinutes between 1 and 15.");
+}
+builder.Services.AddSingleton(auth);
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<SessionValidation>();
 builder.Services.AddSingleton<IAuthTokenService, SessionTokens>();
 builder.Services.AddSingleton<IPasswordHashingService, AspNetIdentityPasswordHashingService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
@@ -214,15 +214,39 @@ builder.Services.AddAuthentication("Gateway")
     .AddPolicyScheme("Gateway", null, options => options.ForwardDefaultSelector = context =>
         context.Request.Headers.Authorization.ToString().Count(c => c == '.') == 2
             ? JwtBearerDefaults.AuthenticationScheme : ApiKeyAuthenticationOptions.SchemeName)
-    .AddJwtBearer(options => options.TokenValidationParameters = new TokenValidationParameters
+    .AddJwtBearer(options =>
     {
-        ValidIssuer = SessionTokens.Issuer, ValidAudience = SessionTokens.Issuer,
-        IssuerSigningKey = signingKey, ValidateIssuerSigningKey = true,
-        ValidateLifetime = true, ClockSkew = TimeSpan.FromSeconds(10),
-        ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 }
+        options.EventsType = typeof(SessionValidation);
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidIssuer = SessionTokens.Issuer, ValidAudience = SessionTokens.Issuer,
+            IssuerSigningKey = signingKey, ValidateIssuerSigningKey = true,
+            ValidateLifetime = true, ClockSkew = TimeSpan.FromSeconds(10),
+            ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 }
+        };
     })
     .AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationOptions.SchemeName, null);
 builder.Services.AddAuthorization();
+builder.Services.AddHttpContextAccessor();
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    var section = builder.Configuration.GetSection("ForwardedHeaders");
+    options.ForwardLimit = section.GetValue("ForwardLimit", 1);
+    var networks = section["KnownNetworks"]?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        ?? ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"];
+    foreach (var network in networks)
+    {
+        options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+    }
+
+    var proxies = section["KnownProxies"]?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
+    foreach (var proxy in proxies)
+    {
+        options.KnownProxies.Add(IPAddress.Parse(proxy));
+    }
+});
+builder.AddGatewayRateLimiting();
 
 // ---------- Health checks ----------
 // Stale-after thresholds are a multiple of each worker's own configured
@@ -304,14 +328,39 @@ builder.Services.AddSwaggerGen(options =>
 var app = builder.Build();
 
 // ---------- Database migrations / bootstrap ----------
-// Database:MigrateOnStartup (env Database__MigrateOnStartup=true) applies
-// pending EF migrations before serving traffic: on in docker-compose for
-// local/dev use, off by default so tests and production deploys keep
-// running migrations as an explicit step.
-if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+// Production runs migrations as a separate deployment step.
+var migrateOnly = args.FirstOrDefault() == "migrate-database";
+if (migrateOnly || app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
     using var scope = app.Services.CreateScope();
     await scope.ServiceProvider.GetRequiredService<GatewayDbContext>().Database.MigrateAsync();
+}
+
+if (migrateOnly) return;
+
+if (args.FirstOrDefault() == "rotate-webhook-secrets")
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+    var protector = scope.ServiceProvider.GetRequiredService<AesGcmWebhookSecretProtector>();
+    await using var transaction = await db.Database.BeginTransactionAsync();
+    var hooks = await db.Webhooks.FromSqlRaw("""SELECT * FROM "Webhooks" FOR UPDATE""").ToListAsync();
+    var rotated = 0;
+    foreach (var hook in hooks.Where(hook => protector.NeedsRotation(hook.SecretHash)))
+    {
+        hook.SecretHash = protector.Protect(protector.Unprotect(hook.SecretHash));
+        rotated++;
+    }
+    var keys = await db.ApiKeys.FromSqlRaw(
+        """SELECT * FROM "ApiKeys" WHERE "ProtectedKey" IS NOT NULL FOR UPDATE""").ToListAsync();
+    foreach (var key in keys.Where(key => protector.NeedsRotation(key.ProtectedKey!)))
+    {
+        key.ProtectedKey = protector.Protect(protector.Unprotect(key.ProtectedKey!));
+    }
+    await db.SaveChangesAsync();
+    await transaction.CommitAsync();
+    Console.WriteLine($"Re-encrypted {rotated} webhook secrets.");
+    return;
 }
 
 if (args.FirstOrDefault() == "promote-admin")
@@ -347,8 +396,15 @@ if (args.Length > 0 && args[0] == "create-api-key")
     return;
 }
 
+app.UseForwardedHeaders();
+app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
-app.UseSerilogRequestLogging();
+app.UseSerilogRequestLogging(options =>
+{
+    options.MessageTemplate = "HTTP {RequestMethod} {RequestPath} from {ClientIp} responded {StatusCode} in {Elapsed:0.0000} ms";
+    options.EnrichDiagnosticContext = (diagnostic, context) =>
+        diagnostic.Set("ClientIp", context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+});
 
 if (app.Environment.IsDevelopment())
 {
@@ -356,20 +412,35 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI(o => o.SwaggerEndpoint("/swagger/v1/swagger.json", "WhatsApp Gateway API v1"));
 }
 
-app.UseHttpsRedirection();
+if (app.Configuration.GetValue<int?>("HTTPS_PORT") is > 0)
+{
+    app.UseHttpsRedirection();
+}
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseRouting();
+app.Use(async (context, next) =>
+{
+    // Only send endpoints need a validated identity before the limiter runs.
+    if (context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == GatewayRateLimiting.SendMessage)
+    {
+        var authentication = await context.AuthenticateAsync();
+        if (authentication.Succeeded)
+        {
+            context.User = authentication.Principal!;
+        }
+    }
+
+    await next(context);
+});
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<InstanceKeyScopeMiddleware>();
 
 app.MapControllers();
-// Predicate-filtered so /health's behavior is exactly what it was before
-// Phase 6 (Postgres only) — HealthEndpointTests (Phase 2) asserts this
-// endpoint's aggregate status using a Testcontainers factory that never
-// runs a Go engine, so folding the engine check into the same aggregate
-// would break a currently-passing test for a reason unrelated to what it's
-// actually testing. /health/engine and /health/workers are new and separate
-// for the same reason.
+app.MapFallbackToFile("/test-key", "index.html");
+app.MapFallbackToFile("/developer-guide", "index.html");
 var nonAggregateHealthChecks = new HashSet<string>
     { "whatsapp-engine", "webhook-delivery-worker", "engine-event-worker", "message-processing-worker" };
 app.MapHealthChecks("/health", new HealthCheckOptions

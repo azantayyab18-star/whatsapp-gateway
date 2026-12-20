@@ -14,7 +14,7 @@ public class WebhookDeliveryService : IWebhookDeliveryService
     private readonly int _maxAttempts;
     private readonly IWebhookDeliveryRepository _deliveries;
 
-    public WebhookDeliveryService(IWebhookDeliveryRepository deliveries, int maxAttempts = 8)
+    public WebhookDeliveryService(IWebhookDeliveryRepository deliveries, int maxAttempts)
     {
         _deliveries = deliveries;
         _maxAttempts = maxAttempts;

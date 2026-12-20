@@ -11,5 +11,6 @@ public class RefreshToken
     public string TokenHash { get; set; } = default!;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime ExpiresAt { get; set; }
+    public bool WasRotated { get; set; }
     public DateTime? RevokedAt { get; set; }
 }

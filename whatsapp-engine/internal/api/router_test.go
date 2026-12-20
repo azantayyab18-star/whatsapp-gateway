@@ -88,6 +88,17 @@ func TestSimulateIncomingMessage_thenGetEvents_roundTrips(t *testing.T) {
 	if events[0].InstanceId != "inst-1" {
 		t.Fatalf("expected instanceId %q, got %q", "inst-1", events[0].InstanceId)
 	}
+	if repeated := doJSON(t, router, http.MethodGet, "/internal/events?take=10", nil); repeated.Body.String() != eventsRec.Body.String() {
+		t.Fatalf("peek changed the queue: %s", repeated.Body.String())
+	}
+	ack := doJSON(t, router, http.MethodPost, "/internal/events/ack", map[string]string{"upToId": events[0].Id})
+	if ack.Code != http.StatusNoContent {
+		t.Fatalf("ack status = %d", ack.Code)
+	}
+	if next := doJSON(t, router, http.MethodGet, "/internal/events", nil); next.Body.String() != "[]\n" {
+		t.Fatalf("expected empty queue, got %s", next.Body.String())
+	}
+
 }
 
 func TestSimulateIncomingMessage_onUnknownInstance_returns404(t *testing.T) {
@@ -162,8 +173,9 @@ func (s *stubManager) SendText(string, string, string) (string, error) {
 func (s *stubManager) SendMedia(string, string, *string, *string, *string, *string, bool) (string, error) {
 	return "id", s.sendErr
 }
-func (s *stubManager) Logout(string) error              { return nil }
-func (s *stubManager) DequeueEvents(int) []engine.Event { return nil }
+func (s *stubManager) Logout(string) error           { return nil }
+func (s *stubManager) PeekEvents(int) []engine.Event { return nil }
+func (s *stubManager) AckEvents(string)              {}
 
 func TestSimulatorRoutesAreAbsentForNonSimulatorManagers(t *testing.T) {
 	router := NewRouter(&stubManager{})

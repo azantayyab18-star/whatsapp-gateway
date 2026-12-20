@@ -1,3 +1,4 @@
+using WhatsAppGateway.Application.Common;
 using Microsoft.EntityFrameworkCore;
 using WhatsAppGateway.Application.Repositories;
 using WhatsAppGateway.Domain.Entities;
@@ -39,6 +40,35 @@ public class InstanceRepository : IInstanceRepository
 
     public Task<Guid?> GetUserIdByIdAsync(Guid id, CancellationToken ct) =>
         _context.Instances.Where(i => i.Id == id).Select(i => (Guid?)i.UserId).FirstOrDefaultAsync(ct);
+
+    public async Task<Result<Instance>> CreateWithinLimitAsync(Guid userId, Instance instance, CancellationToken ct)
+    {
+        // Serialize quota checks and inserts for the same account.
+        await using var transaction = await _context.Database.BeginTransactionAsync(ct);
+        var user = await _context.Users
+            .FromSqlInterpolated($"""SELECT * FROM "Users" WHERE "Id" = {userId} FOR UPDATE""")
+            .AsNoTracking().SingleOrDefaultAsync(ct);
+        if (user is null || !user.IsActive)
+        {
+            return AppError.Unauthorized("The account is unavailable.");
+        }
+
+        if (await ExistsByNameAsync(userId, instance.Name, ct))
+        {
+            return AppError.Conflict(ErrorCodes.InstanceAlreadyExists, $"An instance named '{instance.Name}' already exists.");
+        }
+
+        var count = await _context.Instances.CountAsync(i => i.UserId == userId, ct);
+        var limit = userId == Guid.Empty ? user.MaxInstances : Math.Min(user.MaxInstances, 2);
+        if (count >= limit)
+        {
+            return AppError.Conflict(ErrorCodes.InstanceLimitReached, "The account has reached its instance limit.");
+        }
+
+        await AddAsync(userId, instance, ct);
+        await transaction.CommitAsync(ct);
+        return Result<Instance>.Success(instance);
+    }
 
     public async Task AddAsync(Guid userId, Instance instance, CancellationToken ct)
     {

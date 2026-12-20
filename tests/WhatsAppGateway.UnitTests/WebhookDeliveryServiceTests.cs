@@ -16,7 +16,7 @@ public class WebhookDeliveryServiceTests
 
     public WebhookDeliveryServiceTests()
     {
-        _service = new WebhookDeliveryService(_repository.Object);
+        _service = new WebhookDeliveryService(_repository.Object, maxAttempts: 8);
     }
 
     [Fact]
@@ -85,7 +85,6 @@ public class WebhookDeliveryServiceTests
         result.Error!.Code.Should().Be(ErrorCodes.WebhookDeliveryNotFound);
     }
 
-    // --- Phase 7: terminal failure (Step 6 — no infinite retries) ---
 
     [Fact]
     public async Task RecordAttemptResultAsync_a_non_transient_failure_goes_terminal_immediately()
@@ -137,8 +136,6 @@ public class WebhookDeliveryServiceTests
     [Fact]
     public async Task RecordAttemptResultAsync_clears_the_processing_lease_on_every_outcome()
     {
-        // Whatever the outcome, the claim taken by ClaimDueAsync must never
-        // be left locked (Step 13) — this is what actually releases it.
         var delivery = new WebhookDelivery
         {
             WebhookId = Guid.NewGuid(), EventId = "e1", EventType = "x", Payload = "{}",

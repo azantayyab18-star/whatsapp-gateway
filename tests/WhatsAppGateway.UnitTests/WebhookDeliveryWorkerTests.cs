@@ -14,14 +14,6 @@ using Xunit;
 
 namespace WhatsAppGateway.UnitTests;
 
-// Phase 7, Steps 3-6 — exercises WebhookDeliveryWorker's one poll cycle
-// (ProcessDueDeliveriesAsync is private, so these go through the public
-// ExecuteAsync/StartAsync surface a hosted service actually exposes) using
-// a real minimal DI container with mocked leaf services registered in it —
-// this is simpler and more representative than hand-mocking
-// IServiceScopeFactory/IServiceScope, and exercises the worker's actual
-// "create a scope, resolve from it" code path rather than a mocked stand-in
-// for that behavior.
 public class WebhookDeliveryWorkerTests
 {
     private static (WebhookDeliveryWorker Worker, Mock<IWebhookDeliveryRepository> Deliveries,
@@ -171,8 +163,6 @@ public class WebhookDeliveryWorkerTests
             .ReturnsAsync(Result<WebhookDeliveryDto>.Success(
                 new WebhookDeliveryDto(delivery.Id, webhook.Id, delivery.EventId, delivery.EventType, 1, false, null, "err", delivery.CreatedAt, DateTime.UtcNow.AddMinutes(1), null)));
 
-        // Must not throw out of ExecuteAsync/StartAsync — a single bad job
-        // must not kill the worker (Step 3).
         var act = async () => await RunOnePollAsync(worker);
         await act.Should().NotThrowAsync();
 

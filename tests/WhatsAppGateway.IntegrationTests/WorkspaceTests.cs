@@ -35,6 +35,46 @@ public class WorkspaceTests(ApiTestFactory factory)
     }
 
     [Fact]
+    public async Task Scoped_keys_can_be_revealed_only_by_the_owner_and_use_two_active_slots_per_instance()
+    {
+        using var owner = factory.CreateClient();
+        using var project = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        var auth = scope.ServiceProvider.GetRequiredService<WhatsAppGateway.Application.Interfaces.IAuthService>();
+        var session = (await auth.RegisterAsync(new RegisterRequest(
+            $"{Guid.NewGuid():N}@example.org", "test-password-123", "Developer", null), default)).Value!;
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        var first = await Post<InstanceDto>(owner, "instances", new { name = "first" });
+        var second = await Post<InstanceDto>(owner, "instances", new { name = "second" });
+        using var thirdInstance = await owner.PostAsJsonAsync("/api/v1/instances", new { name = "third" });
+        Assert.Equal(HttpStatusCode.Conflict, thirdInstance.StatusCode);
+
+        var key = await Post<CreateApiKeyResponse>(owner, "api-keys", new { name = "first-key", instanceId = first.Id });
+        await Post<CreateApiKeyResponse>(owner, "api-keys", new { name = "second-key", instanceId = first.Id });
+        using var thirdKey = await owner.PostAsJsonAsync("/api/v1/api-keys", new { name = "third-key", instanceId = first.Id });
+        Assert.Equal(HttpStatusCode.Conflict, thirdKey.StatusCode);
+        await Post<CreateApiKeyResponse>(owner, "api-keys", new { name = "other-key", instanceId = second.Id });
+
+        using var revealed = await owner.PostAsJsonAsync($"/api/v1/api-keys/{key.Id}/reveal", new { });
+        Assert.Equal(HttpStatusCode.OK, revealed.StatusCode);
+        Assert.Contains(key.PlaintextKey, await revealed.Content.ReadAsStringAsync());
+        Assert.True(revealed.Headers.CacheControl?.NoStore);
+        using var listed = await owner.GetAsync("/api/v1/api-keys");
+        Assert.DoesNotContain(key.PlaintextKey, await listed.Content.ReadAsStringAsync());
+
+        project.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key.PlaintextKey);
+        using var tested = await project.GetAsync("/api/v1/key-test");
+        Assert.Equal(HttpStatusCode.OK, tested.StatusCode);
+        Assert.Contains(first.Id.ToString(), await tested.Content.ReadAsStringAsync());
+        using var ownMessages = await project.GetAsync($"/api/v1/instances/{first.Id}/messages");
+        Assert.Equal(HttpStatusCode.OK, ownMessages.StatusCode);
+        using var otherMessages = await project.GetAsync($"/api/v1/instances/{second.Id}/messages");
+        Assert.Equal(HttpStatusCode.Forbidden, otherMessages.StatusCode);
+        using var keyReveal = await project.PostAsJsonAsync($"/api/v1/api-keys/{key.Id}/reveal", new { });
+        Assert.Equal(HttpStatusCode.Unauthorized, keyReveal.StatusCode);
+    }
+
+    [Fact]
     public async Task Scheduled_message_is_owned_by_key_holder_and_claimed_only_when_due()
     {
         using var first = factory.CreateClient();
@@ -59,6 +99,68 @@ public class WorkspaceTests(ApiTestFactory factory)
             m => m.Id == queued.MessageId);
         Assert.Contains(await repo.ClaimDueForRetryAsync(due.UtcDateTime, 50, "due", lease, default),
             m => m.Id == queued.MessageId && m.UserId == owner.User.Id);
+    }
+
+    [Fact]
+    public async Task Quotas_apply_to_concurrent_creates_and_allow_message_replays()
+    {
+        using var client = factory.CreateClient();
+        var owner = await Register(client);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        await db.Users.Where(u => u.Id == owner.User.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.DailyMessageLimit, 1).SetProperty(u => u.MaxInstances, 1));
+
+        var instances = await Task.WhenAll(
+            client.PostAsJsonAsync("/api/v1/instances", new { name = "first" }),
+            client.PostAsJsonAsync("/api/v1/instances", new { name = "second" }));
+        var created = Assert.Single(instances, r => r.StatusCode == HttpStatusCode.Created);
+        var limited = Assert.Single(instances, r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Contains("INSTANCE_LIMIT_REACHED", await limited.Content.ReadAsStringAsync());
+        var instance = (await created.Content.ReadFromJsonAsync<Envelope<InstanceDto>>())!.Data;
+
+        var path = $"instances/{instance.Id}/messages/text";
+        var request = new SendTextRequest("923001234567", "scheduled", "original", DateTimeOffset.UtcNow.AddHours(1));
+        var message = await Post<SendMessageResponse>(client, path, request);
+        Assert.Equal(message.MessageId, (await Post<SendMessageResponse>(client, path, request)).MessageId);
+        using var denied = await client.PostAsJsonAsync($"/api/v1/instances/{instance.Id}/messages/media",
+            new { to = "923001234567", mediaUrl = "https://example.org/image.jpg", scheduledAt = request.ScheduledAt });
+        Assert.Equal(HttpStatusCode.TooManyRequests, denied.StatusCode);
+        Assert.Contains("RATE_LIMITED", await denied.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Reusing_a_rotated_refresh_token_revokes_other_sessions()
+    {
+        using var client = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        var auth = scope.ServiceProvider.GetRequiredService<WhatsAppGateway.Application.Interfaces.IAuthService>();
+        var email = $"{Guid.NewGuid():N}@example.org";
+        var first = (await auth.RegisterAsync(new RegisterRequest(email, "test-password-123", "Developer", null), default)).Value!;
+        var other = await Post<AuthResponse>(client, "auth/login", new LoginRequest(email, "test-password-123"));
+        var rotated = await Post<AuthResponse>(client, "auth/refresh", new RefreshTokenRequest(first.RefreshToken));
+
+        foreach (var token in new[] { first.RefreshToken, rotated.RefreshToken, other.RefreshToken })
+        {
+            using var rejected = await client.PostAsJsonAsync("/api/v1/auth/refresh", new RefreshTokenRequest(token));
+            Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+            Assert.Contains("INVALID_REFRESH_TOKEN", await rejected.Content.ReadAsStringAsync());
+        }
+    }
+
+    [Fact]
+    public async Task Bearer_validation_rejects_inactive_accounts()
+    {
+        using var client = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        var auth = scope.ServiceProvider.GetRequiredService<WhatsAppGateway.Application.Interfaces.IAuthService>();
+        var session = (await auth.RegisterAsync(new RegisterRequest(
+            $"{Guid.NewGuid():N}@example.org", "test-password-123", "Developer", null), default)).Value!;
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        await db.Users.Where(u => u.Id == session.User.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, false));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        using var response = await client.GetAsync("/api/v1/instances");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
     [Fact]

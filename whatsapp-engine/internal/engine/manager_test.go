@@ -93,11 +93,10 @@ func TestLogout_clearsSessionState(t *testing.T) {
 	}
 }
 
-// --- Phase 7: event queue ---
 
-func TestDequeueEvents_onEmptyQueue_returnsEmptyNotNil(t *testing.T) {
+func TestPeekEvents_onEmptyQueue_returnsEmptyNotNil(t *testing.T) {
 	m := NewManager()
-	events := m.DequeueEvents(10)
+	events := m.PeekEvents(10)
 	if events == nil {
 		t.Fatal("expected an empty slice, got nil (this becomes JSON `null`, not `[]`, over the wire)")
 	}
@@ -132,7 +131,7 @@ func TestSimulateIncomingMessage_enqueuesAMessageReceivedEvent(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	events := m.DequeueEvents(10)
+	events := m.PeekEvents(10)
 	if len(events) != 1 {
 		t.Fatalf("expected exactly 1 event, got %d", len(events))
 	}
@@ -165,7 +164,7 @@ func TestSimulateIncomingMessage_enqueuesAMessageReceivedEvent(t *testing.T) {
 	}
 }
 
-func TestDequeueEvents_isFIFOAndRemovesWhatItReturns(t *testing.T) {
+func TestPeekEvents_isFIFOAndRemovesWhatItReturns(t *testing.T) {
 	m := NewManager()
 	m.CreateInstance("a")
 	_ = m.Connect("a")
@@ -175,7 +174,7 @@ func TestDequeueEvents_isFIFOAndRemovesWhatItReturns(t *testing.T) {
 	_ = m.SimulateIncomingMessage("a", "111@s.whatsapp.net", "second")
 	_ = m.SimulateIncomingMessage("a", "111@s.whatsapp.net", "third")
 
-	first := m.DequeueEvents(2)
+	first := m.PeekEvents(2)
 	if len(first) != 2 {
 		t.Fatalf("expected 2 events, got %d", len(first))
 	}
@@ -189,8 +188,8 @@ func TestDequeueEvents_isFIFOAndRemovesWhatItReturns(t *testing.T) {
 		t.Fatalf("expected FIFO order [first, second], got [%s, %s]", p1.Text, p2.Text)
 	}
 
-	// The first two must be gone — DequeueEvents both returns AND removes.
-	remaining := m.DequeueEvents(10)
+	m.AckEvents(first[1].ID)
+	remaining := m.PeekEvents(10)
 	if len(remaining) != 1 {
 		t.Fatalf("expected 1 remaining event, got %d", len(remaining))
 	}
@@ -202,21 +201,21 @@ func TestDequeueEvents_isFIFOAndRemovesWhatItReturns(t *testing.T) {
 		t.Fatalf("expected remaining event to be %q, got %q", "third", p3.Text)
 	}
 
-	// And a further dequeue must come back empty, not error/panic.
-	empty := m.DequeueEvents(10)
+	m.AckEvents(remaining[0].ID)
+	empty := m.PeekEvents(10)
 	if len(empty) != 0 {
 		t.Fatalf("expected empty, got %d events", len(empty))
 	}
 }
 
-func TestDequeueEvents_takeLargerThanQueue_returnsWhateverIsAvailable(t *testing.T) {
+func TestPeekEvents_takeLargerThanQueue_returnsWhateverIsAvailable(t *testing.T) {
 	m := NewManager()
 	m.CreateInstance("a")
 	_ = m.Connect("a")
 	_ = m.SimulateScan("a", "+10000000000")
 	_ = m.SimulateIncomingMessage("a", "111@s.whatsapp.net", "only one")
 
-	events := m.DequeueEvents(999)
+	events := m.PeekEvents(999)
 	if len(events) != 1 {
 		t.Fatalf("expected 1 event, got %d", len(events))
 	}

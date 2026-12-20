@@ -18,6 +18,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\WhatsAppGateway.Application\WhatsAppGateway.Application.csproj" />
     <ProjectReference Include="..\..\src\WhatsAppGateway.Infrastructure\WhatsAppGateway.Infrastructure.csproj" />
+    <None Include="../../whatsapp-engine/internal/engine/testdata/ssrf-addresses.csv" Link="ssrf-addresses.csv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

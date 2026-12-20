@@ -42,5 +42,5 @@ public class AuditLogService : IAuditLogService
         return Result<IReadOnlyList<AuditLogDto>>.Success(entries.Select(ToDto).ToList());
     }
 
-    private static AuditLogDto ToDto(AuditLog a) => new(a.Id, a.Action, a.Actor, a.Details, a.CreatedAt);
+    private static AuditLogDto ToDto(AuditLog a) => new(a.Id, a.Action, a.Actor, a.Details, a.CreatedAt, a.ClientIp);
 }

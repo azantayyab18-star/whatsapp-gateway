@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Net;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -6,14 +8,6 @@ using Xunit;
 
 namespace WhatsAppGateway.UnitTests;
 
-// Phase 7, Step 5-7 — exercises HttpWebhookDeliverySender's signing and
-// retry-classification logic with a fake HttpMessageHandler, no real
-// network. Deliveries to a literal private/loopback IP are used for the
-// SSRF-guard tests specifically because that path never needs DNS
-// (IPAddress.TryParse succeeds immediately) — it's exercisable
-// deterministically offline, unlike the hostname-resolution path, which
-// EngineIntegrationTests-style Testcontainers coverage would be the
-// better place for.
 public class HttpWebhookDeliverySenderTests
 {
     private sealed class FakeHandler : HttpMessageHandler
@@ -56,7 +50,13 @@ public class HttpWebhookDeliverySenderTests
         handler.LastRequest!.Headers.GetValues("X-Webhook-Event").Should().ContainSingle().Which.Should().Be("message.received");
         handler.LastRequest.Headers.GetValues("X-Webhook-Delivery").Should().ContainSingle().Which.Should().Be("delivery-1");
         var signature = handler.LastRequest.Headers.GetValues("X-Webhook-Signature").Should().ContainSingle().Subject;
-        signature.Should().StartWith("sha256=");
+        var timestamp = handler.LastRequest.Headers.GetValues("X-Webhook-Timestamp").Single();
+        var sentAt = DateTimeOffset.FromUnixTimeSeconds(long.Parse(timestamp));
+        Assert.InRange(sentAt, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow);
+        string Expected(string body) => "sha256=" + Convert.ToHexString(HMACSHA256.HashData(
+            Encoding.UTF8.GetBytes("s3cr3t-at-least-16-chars"), Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
+        Assert.Equal(Expected(timestamp + "." + handler.LastRequestBody), signature);
+        Assert.Equal(Expected(handler.LastRequestBody!), handler.LastRequest.Headers.GetValues("X-Webhook-Signature-Legacy").Single());
         signature.Length.Should().Be("sha256=".Length + 64, "HMAC-SHA256 hex-encoded is 64 chars");
     }
 
@@ -122,7 +122,6 @@ public class HttpWebhookDeliverySenderTests
         result.IsTransient.Should().BeTrue();
     }
 
-    // --- Phase 7, Step 20: SSRF guard ---
 
     [Theory]
     [InlineData("https://127.0.0.1/hook")]

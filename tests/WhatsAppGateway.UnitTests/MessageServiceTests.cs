@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using FluentAssertions;
 using Moq;
 using WhatsAppGateway.Application.Common;
@@ -21,19 +22,12 @@ public class MessageServiceTests
 
     public MessageServiceTests()
     {
-        // Phase 8 — TryAddAsync (Task<bool>) replaced AddAsync (Task) as
-        // the creation path (see PersistOrYieldToRaceWinnerAsync). Moq's
-        // loose-mock default for an unconfigured Task<bool> member is
-        // Task.FromResult(default(bool)) = false — unlike a plain Task
-        // member (which Moq auto-completes), a Task<bool> needs an
-        // explicit default here, or every test below would look exactly
-        // like a lost idempotency-key race. Individual tests override this
-        // where they actually want to exercise that race.
-        _messages.Setup(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _messages.Setup(r => r.AddOutboundWithinLimitAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, Message message, CancellationToken _) => Result<Message>.Success(message));
 
         _service = new MessageService(
             _messages.Object, _instances.Object, _engine.Object,
-            new SendTextRequestValidator(), new SendMediaRequestValidator());
+            new SendTextRequestValidator(), new SendMediaRequestValidator(), NullLogger<MessageService>.Instance, Mock.Of<IWebhookService>(), maxAttempts: 5);
     }
 
     private void SetConnectedInstance(Guid instanceId) =>
@@ -49,21 +43,42 @@ public class MessageServiceTests
             .ReturnsAsync(Result<EngineSendResult>.Success(new EngineSendResult("SIMULATED-MSG:1", "sent")));
 
         MessageStatus? statusAtAddTime = null;
-        _messages.Setup(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()))
+        _messages.Setup(r => r.AddOutboundWithinLimitAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()))
             .Callback<Guid, Message, CancellationToken>((_, m, _) => statusAtAddTime = m.Status)
-            .ReturnsAsync(true);
+            .ReturnsAsync((Guid _, Message message, CancellationToken _) => Result<Message>.Success(message));
 
         var result = await _service.SendTextAsync(Guid.Empty, instanceId, new SendTextRequest("923001234567", "hello"), default);
 
         result.IsSuccess.Should().BeTrue();
         result.Value!.Status.Should().Be(nameof(MessageStatus.Sent));
         statusAtAddTime.Should().Be(MessageStatus.Pending, "the message must be persisted before the engine is ever called");
-        _messages.Verify(r => r.TryAddAsync(Guid.Empty,
+        _messages.Verify(r => r.AddOutboundWithinLimitAsync(Guid.Empty,
             It.Is<Message>(m => m.InstanceId == instanceId && m.Body == "hello"),
             It.IsAny<CancellationToken>()), Times.Once);
         _messages.Verify(r => r.UpdateAsync(Guid.Empty,
             It.Is<Message>(m => m.Status == MessageStatus.Sent && m.ExternalMessageId == "SIMULATED-MSG:1"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SendTextAsync_returns_sent_when_webhook_dispatch_fails()
+    {
+        var id = Guid.NewGuid();
+        SetConnectedInstance(id);
+        _engine.Setup(e => e.SendTextAsync(id, "923001234567", "hello", default))
+            .ReturnsAsync(Result<EngineSendResult>.Success(new EngineSendResult("wamid", "sent")));
+        var webhooks = new Mock<IWebhookService>();
+        webhooks.Setup(w => w.DispatchEventAsync(Guid.Empty, "message.sent", id.ToString(), It.IsAny<object>(), default))
+            .ThrowsAsync(new InvalidOperationException("could not queue webhook"));
+        var service = new MessageService(_messages.Object, _instances.Object, _engine.Object,
+            new SendTextRequestValidator(), new SendMediaRequestValidator(), NullLogger<MessageService>.Instance,
+            webhooks.Object, maxAttempts: 5);
+
+        var result = await service.SendTextAsync(Guid.Empty, id, new SendTextRequest("923001234567", "hello"), default);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("Sent", result.Value!.Status);
+        webhooks.VerifyAll();
     }
 
     [Fact]
@@ -73,9 +88,9 @@ public class MessageServiceTests
         SetConnectedInstance(id);
         var due = DateTimeOffset.UtcNow.AddHours(1);
         Message? saved = null;
-        _messages.Setup(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), default))
+        _messages.Setup(r => r.AddOutboundWithinLimitAsync(Guid.Empty, It.IsAny<Message>(), default))
             .Callback<Guid, Message, CancellationToken>((_, m, _) => saved = m)
-            .ReturnsAsync(true);
+            .ReturnsAsync((Guid _, Message message, CancellationToken _) => Result<Message>.Success(message));
         await _service.SendTextAsync(Guid.Empty, id, new SendTextRequest("923001234567", "hello", ScheduledAt: due), default);
         Assert.NotNull(saved);
         Assert.Equal(MessageStatus.Queued, saved.Status);
@@ -92,7 +107,6 @@ public class MessageServiceTests
         Assert.Null(saved.NextAttemptAt);
     }
 
-    // --- Phase 8, Step 4: retry classification ---
 
     [Fact]
     public async Task SendTextAsync_a_transient_engine_failure_schedules_a_retry_instead_of_failing_immediately()
@@ -149,11 +163,9 @@ public class MessageServiceTests
         _engine.Setup(e => e.SendTextAsync(instanceId, "923001234567", "hello", It.IsAny<CancellationToken>()))
             .ReturnsAsync(AppError.ServiceUnavailable(ErrorCodes.WhatsAppEngineUnavailable, "engine down"));
 
-        // maxAttempts: 1 — the very first attempt already exhausts the
-        // budget (Step 4 — no infinite retries).
         var service = new MessageService(
             _messages.Object, _instances.Object, _engine.Object,
-            new SendTextRequestValidator(), new SendMediaRequestValidator(), maxAttempts: 1);
+            new SendTextRequestValidator(), new SendMediaRequestValidator(), NullLogger<MessageService>.Instance, Mock.Of<IWebhookService>(), maxAttempts: 1);
 
         var result = await service.SendTextAsync(Guid.Empty, instanceId, new SendTextRequest("923001234567", "hello"), default);
 
@@ -163,7 +175,6 @@ public class MessageServiceTests
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    // --- Phase 8, Step 2: idempotency ---
 
     [Fact]
     public async Task SendTextAsync_a_retry_with_the_same_ClientMessageId_returns_the_existing_message_without_sending_again()
@@ -186,7 +197,7 @@ public class MessageServiceTests
         result.Value.Status.Should().Be(nameof(MessageStatus.Sent));
         _engine.Verify(e => e.SendTextAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        _messages.Verify(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
+        _messages.Verify(r => r.AddOutboundWithinLimitAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -217,19 +228,12 @@ public class MessageServiceTests
     {
         var instanceId = Guid.NewGuid();
         SetConnectedInstance(instanceId);
-        // Loses the actual insert race (Step 2 — "concurrent duplicate
-        // requests must also be safe"): another request with the identical
-        // key committed first.
-        _messages.Setup(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
         var winner = new Message
         {
             InstanceId = instanceId, RemoteJid = "923001234567", Status = MessageStatus.Sent, ClientMessageId = "order-42"
         };
-        // No existing row at the initial lookup (this request thinks it's
-        // first); re-queried after the failed insert, finds the winner.
-        _messages.SetupSequence(r => r.GetByClientMessageIdAsync(Guid.Empty, instanceId, "order-42", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Message?)null)
-            .ReturnsAsync(winner);
+        _messages.Setup(r => r.AddOutboundWithinLimitAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<Message>.Success(winner));
 
         var result = await _service.SendTextAsync(Guid.Empty,
             instanceId, new SendTextRequest("923001234567", "hello", "order-42"), default);
@@ -244,9 +248,6 @@ public class MessageServiceTests
     [Fact]
     public async Task SendTextAsync_without_a_ClientMessageId_behaves_exactly_as_before_every_call_sends()
     {
-        // Backward compatibility (Step 18) — omitting ClientMessageId keeps
-        // existing callers' behavior completely unchanged: no idempotency
-        // lookup, always a fresh send.
         var instanceId = Guid.NewGuid();
         SetConnectedInstance(instanceId);
         _engine.Setup(e => e.SendTextAsync(instanceId, "923001234567", "hello", It.IsAny<CancellationToken>()))
@@ -270,7 +271,7 @@ public class MessageServiceTests
         var result = await _service.SendTextAsync(Guid.Empty, Guid.NewGuid(), new SendTextRequest("923001234567", "hello"), default);
 
         result.Error!.Code.Should().Be(ErrorCodes.InstanceNotFound);
-        _messages.Verify(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
+        _messages.Verify(r => r.AddOutboundWithinLimitAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
         _engine.Verify(e => e.SendTextAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -284,7 +285,7 @@ public class MessageServiceTests
         var result = await _service.SendTextAsync(Guid.Empty, Guid.NewGuid(), new SendTextRequest("923001234567", "hello"), default);
 
         result.Error!.Code.Should().Be(ErrorCodes.InstanceNotConnected);
-        _messages.Verify(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
+        _messages.Verify(r => r.AddOutboundWithinLimitAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>()), Times.Never);
         _engine.Verify(e => e.SendTextAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -323,7 +324,6 @@ public class MessageServiceTests
         result.Value.Should().ContainSingle(m => m.Body == "hi");
     }
 
-    // --- Phase 8, Step 3/4/7: RetryPendingAsync (called by MessageProcessingWorker) ---
 
     [Fact]
     public async Task RetryPendingAsync_sends_a_claimed_message_and_marks_it_Sent_on_success()
@@ -413,14 +413,14 @@ public class MessageServiceTests
     {
         var instanceId = Guid.NewGuid();
         SetConnectedInstance(instanceId);
-        _messages.Setup(r => r.TryAddAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _messages.Setup(r => r.AddOutboundWithinLimitAsync(Guid.Empty, It.IsAny<Message>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid _, Message message, CancellationToken _) => Result<Message>.Success(message));
         _engine.Setup(e => e.SendMediaAsync(instanceId, It.IsAny<EngineSendMediaRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result<EngineSendResult>.Success(new EngineSendResult("3EB0", "sent")));
 
         await _service.SendDocumentAsync(Guid.Empty, instanceId,
             new SendMediaRequest("923001234567", "https://example.com/i.pdf", null, "invoice-42.pdf", "application/pdf"), default);
 
-        _messages.Verify(r => r.TryAddAsync(Guid.Empty,
+        _messages.Verify(r => r.AddOutboundWithinLimitAsync(Guid.Empty,
             It.Is<Message>(m => m.FileName == "invoice-42.pdf" && m.MimeType == "application/pdf"),
             It.IsAny<CancellationToken>()), Times.Once);
     }

@@ -1,22 +1,3 @@
-// Package api exposes the internal HTTP surface the C# WhatsAppGateway.Api
-// talks to (WhatsMeowEngineClient, in Infrastructure). This process is
-// never exposed publicly — see docker-compose.yml, where whatsapp-engine
-// has no published host port; the Docker network boundary is the existing
-// security model, not anything in this package.
-//
-// Routes:
-//
-//	POST /internal/instances/{id}/create        (idempotent)
-//	POST /internal/instances/{id}/connect
-//	GET  /internal/instances/{id}/qr
-//	GET  /internal/instances/{id}/status
-//	POST /internal/instances/{id}/send-text
-//	POST /internal/instances/{id}/send-media
-//	POST /internal/instances/{id}/logout
-//	POST /internal/instances/{id}/simulate-scan             (ENGINE_MODE=simulated only)
-//	POST /internal/instances/{id}/simulate-incoming-message (ENGINE_MODE=simulated only)
-//	GET  /internal/events                                   (Phase 7 — see manager.go's Event/DequeueEvents)
-//	GET  /internal/health
 package api
 
 import (
@@ -26,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bimbo/whatsapp-engine/internal/engine"
@@ -40,7 +22,8 @@ type manager interface {
 	SendText(string, string, string) (string, error)
 	SendMedia(string, string, *string, *string, *string, *string, bool) (string, error)
 	Logout(string) error
-	DequeueEvents(int) []engine.Event
+	PeekEvents(int) []engine.Event
+	AckEvents(string)
 }
 
 // simulator is implemented only by the simulated engine.Manager. The
@@ -68,6 +51,7 @@ func NewRouter(manager manager) http.Handler {
 		mux.HandleFunc("POST /internal/instances/{id}/simulate-incoming-message", h.simulateIncomingMessage)
 	}
 	mux.HandleFunc("GET /internal/events", h.getEvents)
+	mux.HandleFunc("POST /internal/events/ack", h.ackEvents)
 
 	return mux
 }
@@ -140,9 +124,6 @@ func (h *handler) sendText(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// NEVER log req.Text (message content) or the target JID beyond what's
-	// needed for correlation — matches Phase 6's "no secrets/sensitive
-	// content in logs" requirement, applied here to message bodies too.
 	externalID, err := h.manager.SendText(id, req.ToJid, req.Text)
 	if err != nil {
 		writeEngineError(w, err)
@@ -196,8 +177,6 @@ func (h *handler) simulateScan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "connected"})
 }
 
-// simulateIncomingMessage exists ONLY for exercising the Phase 7 event
-// pipeline in tests — see Manager.SimulateIncomingMessage.
 func (h *handler) simulateIncomingMessage(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	sim, ok := h.manager.(simulator)
@@ -218,10 +197,6 @@ func (h *handler) simulateIncomingMessage(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]string{"status": "queued"})
 }
 
-// getEvents is the Phase 7 pull-based event read WhatsMeowEngineClient's
-// GetPendingEventsAsync calls — see Manager.DequeueEvents for what
-// "pending" and "dequeue" mean here (fetch-and-remove, at-most-once from
-// this engine's side).
 func (h *handler) getEvents(w http.ResponseWriter, r *http.Request) {
 	take := 50
 	if raw := r.URL.Query().Get("take"); raw != "" {
@@ -230,7 +205,7 @@ func (h *handler) getEvents(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	events := h.manager.DequeueEvents(take)
+	events := h.manager.PeekEvents(take)
 	resp := make([]eventResponse, 0, len(events))
 	for _, e := range events {
 		resp = append(resp, eventResponse{
@@ -242,6 +217,21 @@ func (h *handler) getEvents(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (h *handler) ackEvents(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		UpToID string `json:"upToId"`
+	}
+	if !decodeJSON(w, r, &request) {
+		return
+	}
+	if strings.TrimSpace(request.UpToID) == "" {
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: "upToId is required"})
+		return
+	}
+	h.manager.AckEvents(request.UpToID)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {

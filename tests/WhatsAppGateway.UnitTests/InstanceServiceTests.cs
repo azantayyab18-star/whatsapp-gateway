@@ -20,31 +20,32 @@ public class InstanceServiceTests
 
     public InstanceServiceTests()
     {
-        _service = new InstanceService(_repository.Object, _engine.Object, new CreateInstanceRequestValidator());
+        _service = new InstanceService(_repository.Object, _engine.Object, new CreateInstanceRequestValidator(), Mock.Of<IWebhookService>());
     }
 
     [Fact]
     public async Task CreateAsync_persists_and_returns_a_new_instance()
     {
-        _repository.Setup(r => r.ExistsByNameAsync(Guid.Empty, "bimbo", It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _repository.Setup(r => r.CreateWithinLimitAsync(Guid.Empty, It.IsAny<Instance>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid _, Instance instance, CancellationToken _) => Result<Instance>.Success(instance));
 
         var result = await _service.CreateAsync(Guid.Empty, new CreateInstanceRequest("bimbo"), default);
 
         result.IsSuccess.Should().BeTrue();
         result.Value!.Name.Should().Be("bimbo");
-        _repository.Verify(r => r.AddAsync(Guid.Empty, It.Is<Instance>(i => i.Name == "bimbo"), It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.CreateWithinLimitAsync(Guid.Empty, It.Is<Instance>(i => i.Name == "bimbo"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task CreateAsync_rejects_duplicate_name_without_touching_the_repository_add()
+    public async Task CreateAsync_returns_the_duplicate_name_error()
     {
-        _repository.Setup(r => r.ExistsByNameAsync(Guid.Empty, "bimbo", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _repository.Setup(r => r.CreateWithinLimitAsync(Guid.Empty, It.IsAny<Instance>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<Instance>.Failure(AppError.Conflict(ErrorCodes.InstanceAlreadyExists, "Duplicate instance.")));
 
         var result = await _service.CreateAsync(Guid.Empty, new CreateInstanceRequest("bimbo"), default);
 
         result.IsSuccess.Should().BeFalse();
         result.Error!.Code.Should().Be(ErrorCodes.InstanceAlreadyExists);
-        _repository.Verify(r => r.AddAsync(Guid.Empty, It.IsAny<Instance>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -54,7 +55,7 @@ public class InstanceServiceTests
 
         result.IsSuccess.Should().BeFalse();
         result.Error!.Code.Should().Be(ErrorCodes.ValidationFailed);
-        _repository.Verify(r => r.ExistsByNameAsync(Guid.Empty, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _repository.Verify(r => r.CreateWithinLimitAsync(Guid.Empty, It.IsAny<Instance>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -175,7 +176,6 @@ public class InstanceServiceTests
         result.Value!.Status.Should().Be(nameof(InstanceStatus.Connected));
     }
 
-    // --- Phase 8, Step 7: stale-state recovery ---
 
     [Fact]
     public async Task GetStatusAsync_corrects_a_stale_Connected_status_when_the_engine_confirms_the_session_is_gone()
@@ -197,11 +197,6 @@ public class InstanceServiceTests
     [Fact]
     public async Task GetStatusAsync_a_merely_transient_engine_failure_does_not_trigger_the_same_correction()
     {
-        // Distinguishes the new Step 7 behavior from the pre-existing
-        // fall-back-to-DB test above: only a *confirmed* EngineSessionNotFound
-        // corrects the DB — a plain WhatsAppEngineUnavailable (timeout,
-        // connection refused, 5xx) must not, since that's not evidence the
-        // session is actually gone.
         var instance = new Instance { Name = "bimbo", Status = InstanceStatus.Connected };
         _repository.Setup(r => r.GetByIdAsync(Guid.Empty, instance.Id, It.IsAny<CancellationToken>())).ReturnsAsync(instance);
         _engine.Setup(e => e.GetStatusAsync(instance.Id, It.IsAny<CancellationToken>()))

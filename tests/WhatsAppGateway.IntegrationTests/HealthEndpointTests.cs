@@ -36,4 +36,18 @@ public class HealthEndpointTests : IClassFixture<GatewayApiFactory>
         var body = await response.Content.ReadAsStringAsync();
         body.Should().Be("Healthy");
     }
+
+    [Fact]
+    public async Task Api_responses_include_security_headers()
+    {
+        using var client = _factory.CreateClient();
+        using var response = await client.GetAsync("/health");
+        Assert.Equal("nosniff", response.Headers.GetValues("X-Content-Type-Options").Single());
+        Assert.Equal("no-referrer", response.Headers.GetValues("Referrer-Policy").Single());
+        Assert.Equal("DENY", response.Headers.GetValues("X-Frame-Options").Single());
+        Assert.Contains("camera=()", response.Headers.GetValues("Permissions-Policy").Single());
+        var policy = response.Headers.GetValues("Content-Security-Policy").Single();
+        Assert.Contains("default-src 'self'", policy);
+        Assert.Contains("img-src 'self' data:", policy);
+    }
 }

@@ -1,12 +1,5 @@
 namespace WhatsAppGateway.Application.DTOs;
 
-// ClientMessageId is optional (Phase 8, Step 2/18): existing callers that
-// never supply one keep sending exactly as before, one message per call,
-// no idempotency protection — nothing about their behavior changes. A
-// caller that does supply one gets the existing message back, unchanged,
-// on a retry with the same (instance, ClientMessageId) pair instead of a
-// second send. See Message.ClientMessageId's doc comment for the database-
-// level guarantee behind this.
 public sealed record SendTextRequest(string To, string Text, string? ClientMessageId = null, DateTimeOffset? ScheduledAt = null);
 
 public sealed record SendMediaRequest(
@@ -19,9 +12,6 @@ public sealed record SendMediaRequest(
 
 public sealed record SendMessageResponse(bool Success, Guid MessageId, string Status);
 
-// Phase 1 only defined SendMessageResponse (the accept-a-send-request shape).
-// Retrieval needs its own read-facing DTO — added in Phase 4 for GetAsync /
-// GetByInstanceAsync, which the original IMessageService didn't have either.
 public sealed record MessageDto(
     Guid Id,
     Guid InstanceId,

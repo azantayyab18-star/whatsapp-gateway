@@ -51,8 +51,6 @@ public class MessageProcessingWorker : BackgroundService
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // A single bad poll/message must not kill the worker
-                    // permanently (Step 3) — log and try again next tick.
                     _logger.LogError(ex, "Message processing worker {WorkerId} poll failed", _workerId);
                 }
             } while (await timer.WaitForNextTickAsync(stoppingToken));
@@ -67,6 +65,17 @@ public class MessageProcessingWorker : BackgroundService
 
     private async Task ProcessDueMessagesAsync(CancellationToken ct)
     {
+        using (var sweepScope = _scopeFactory.CreateScope())
+        {
+            var messages = sweepScope.ServiceProvider.GetRequiredService<IMessageRepository>();
+            var recovered = await messages.RecoverPendingAsync(DateTime.UtcNow,
+                TimeSpan.FromMinutes(Math.Max(1, _options.PendingRecoveryMinutes)), ct);
+            if (recovered > 0)
+            {
+                _logger.LogWarning("Recovered {Count} interrupted outbound messages", recovered);
+            }
+        }
+
         // Claim immediately before each send so slow earlier sends cannot consume
         // the processing lease of later messages in the same poll.
         for (var processed = 0; processed < _options.BatchSize; processed++)

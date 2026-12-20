@@ -55,6 +55,32 @@ public class MessageRepositoryTests : IAsyncLifetime
     };
 
     [Fact]
+    public async Task Recovery_requeues_unattempted_outbound_and_fails_attempted_outbound()
+    {
+        var now = DateTime.UtcNow;
+        var older = now.AddMinutes(-6);
+        var queued = NewMessage(createdAt: older);
+        var failed = NewMessage(createdAt: older);
+        failed.AttemptCount = 1;
+        var inbound = NewMessage(createdAt: older);
+        inbound.Direction = MessageDirection.Inbound;
+        var fresh = NewMessage(createdAt: now);
+        _context.Messages.AddRange(queued, failed, inbound, fresh);
+        await _context.SaveChangesAsync();
+
+        await _repository.RecoverPendingAsync(now, TimeSpan.FromMinutes(5), default);
+        _context.ChangeTracker.Clear();
+        var after = await _context.Messages.Where(m => m.InstanceId == _instance.Id).ToDictionaryAsync(m => m.Id);
+        Assert.Equal(MessageStatus.Queued, after[queued.Id].Status);
+        Assert.NotNull(after[queued.Id].NextAttemptAt);
+        Assert.Equal(MessageStatus.Failed, after[failed.Id].Status);
+        Assert.Contains("interrupted", after[failed.Id].ErrorMessage);
+        Assert.Null(after[failed.Id].NextAttemptAt);
+        Assert.Equal(MessageStatus.Pending, after[inbound.Id].Status);
+        Assert.Equal(MessageStatus.Pending, after[fresh.Id].Status);
+    }
+
+    [Fact]
     public async Task Create_then_retrieve_message()
     {
         var message = NewMessage();
@@ -115,15 +141,6 @@ public class MessageRepositoryTests : IAsyncLifetime
 
         var queued = await _repository.GetByStatusAsync(Guid.Empty, MessageStatus.Queued, 100, default);
 
-        // Filtered to just the two messages this test created before
-        // asserting exact order — this file's tests all run against one
-        // shared, uncleaned database (see DisposeAsync), and
-        // GetByStatusAsync deliberately has no instance scoping (it's a
-        // system-wide worker query, by design), so Queued rows from other
-        // tests in this class (e.g. the Phase 8 ClaimDueForRetryAsync
-        // tests below) are legitimately present here too. The ordering
-        // guarantee itself is still fully verified for this test's own
-        // messages.
         queued.Where(m => m.Id == first.Id || m.Id == second.Id)
             .Select(m => m.Id).Should().Equal(first.Id, second.Id); // oldest first
     }
@@ -167,7 +184,6 @@ public class MessageRepositoryTests : IAsyncLifetime
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
-    // --- Phase 8, Step 2: idempotency (database-level uniqueness) ---
 
     [Fact]
     public async Task GetByClientMessageIdAsync_finds_the_matching_message_for_this_instance()
@@ -259,13 +275,6 @@ public class MessageRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task TryAddAsync_two_genuinely_concurrent_requests_with_the_same_key_only_one_wins()
     {
-        // Two separate DbContext/repository instances — mimicking two
-        // separate concurrent HTTP requests, each with their own scoped
-        // DbContext, not two calls sharing one (which EF's change tracker
-        // doesn't support concurrently at all, and wouldn't prove
-        // anything about a real race). This is the "concurrent duplicate
-        // requests must also be safe" requirement (Step 2/13) exercised
-        // against the real database, not simulated in-process.
         var key = $"order-race-{Guid.NewGuid():N}";
         var options = new DbContextOptionsBuilder<GatewayDbContext>()
             .UseNpgsql(_fixture.Container.GetConnectionString())
@@ -290,7 +299,6 @@ public class MessageRepositoryTests : IAsyncLifetime
         countInDb.Should().Be(1);
     }
 
-    // --- Phase 8, Step 3/4/6: safe concurrent claiming for retry ---
 
     [Fact]
     public async Task ClaimDueForRetryAsync_returns_only_Queued_messages_that_are_due()
@@ -377,9 +385,6 @@ public class MessageRepositoryTests : IAsyncLifetime
     [Fact]
     public async Task ClaimDueForRetryAsync_a_stale_lease_becomes_claimable_again()
     {
-        // Simulates a worker that claimed this message and then crashed
-        // before recording an outcome (Step 6/7's recovery path) — no
-        // separate "unstick" operation exists; the lease simply expires.
         var stuck = NewMessage(MessageStatus.Queued);
         stuck.NextAttemptAt = DateTime.UtcNow.AddMinutes(-10);
         stuck.LockedAt = DateTime.UtcNow.AddMinutes(-5);
@@ -408,4 +413,21 @@ public class MessageRepositoryTests : IAsyncLifetime
 
         claimed.Select(m => m.Id).Should().NotContain(recentlyClaimed.Id);
     }
+    [Fact]
+    public async Task Failed_engine_event_processing_rolls_back_its_message()
+    {
+        var message = NewMessage(MessageStatus.Delivered);
+        message.Direction = MessageDirection.Inbound;
+        var transaction = new EngineEventTransaction(_context);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => transaction.ExecuteAsync(async () =>
+        {
+            await _repository.AddAsync(Guid.Empty, message, default);
+            throw new InvalidOperationException("Webhook enqueue failed.");
+        }, default));
+
+        _context.ChangeTracker.Clear();
+        Assert.Null(await _repository.GetByIdAsync(Guid.Empty, message.Id, default));
+    }
+
 }

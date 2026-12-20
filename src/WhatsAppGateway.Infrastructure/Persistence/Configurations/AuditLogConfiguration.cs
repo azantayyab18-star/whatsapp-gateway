@@ -15,6 +15,7 @@ public class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
 
         builder.Property(a => a.Action).IsRequired().HasMaxLength(100);
         builder.Property(a => a.Actor).HasMaxLength(100);
+        builder.Property(a => a.ClientIp).HasMaxLength(45);
 
         // Left unbounded (text): freeform, size varies by what's logged.
         builder.Property(a => a.Details);

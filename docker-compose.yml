@@ -8,8 +8,6 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     volumes:
       - postgres-data:/var/lib/postgresql/data
-    ports:
-      - "127.0.0.1:5432:5432"   # exposed for local dev only; remove/bind to localhost in production
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gateway}"]
       interval: 5s
@@ -44,15 +42,26 @@ services:
       dockerfile: docker/api.Dockerfile
     restart: unless-stopped
     environment:
-      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       DATABASE_CONNECTION_STRING: >-
         Host=postgres;Port=5432;Database=${POSTGRES_DB:-whatsapp_gateway};
         Username=${POSTGRES_USER:-gateway};Password=${POSTGRES_PASSWORD}
       # Read by WhatsAppEngineOptions (section WhatsAppEngine, key BaseUrl).
       WhatsAppEngine__BaseUrl: "http://whatsapp-engine:8081"
-      # Apply pending EF Core migrations when the API starts (local/dev convenience).
-      Database__MigrateOnStartup: "true"
+      Database__MigrateOnStartup: "false"
+      RateLimiting__LoginAndRefresh__PermitLimit: ${RateLimiting__LoginAndRefresh__PermitLimit:-10}
+      RateLimiting__LoginAndRefresh__WindowSeconds: ${RateLimiting__LoginAndRefresh__WindowSeconds:-60}
+      RateLimiting__Registration__PermitLimit: ${RateLimiting__Registration__PermitLimit:-5}
+      RateLimiting__Registration__WindowSeconds: ${RateLimiting__Registration__WindowSeconds:-3600}
+      RateLimiting__Messages__PermitLimit: ${RateLimiting__Messages__PermitLimit:-30}
+      RateLimiting__Messages__WindowSeconds: ${RateLimiting__Messages__WindowSeconds:-60}
+      MessageWorker__PendingRecoveryMinutes: ${MessageWorker__PendingRecoveryMinutes:-5}
+      ForwardedHeaders__KnownNetworks: ${ForwardedHeaders__KnownNetworks-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      ForwardedHeaders__KnownProxies: ${ForwardedHeaders__KnownProxies:-}
+      ForwardedHeaders__ForwardLimit: ${ForwardedHeaders__ForwardLimit:-1}
+      WebhookSecurity__CurrentKeyId: ${WebhookSecurity__CurrentKeyId:-v1}
       Auth__InviteCode: ${GATEWAY_INVITE_CODE:-}
+      Auth__AllowOpenRegistration: ${GATEWAY_ALLOW_OPEN_REGISTRATION:-false}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       API_KEY_HASH_SECRET: ${API_KEY_HASH_SECRET:?API_KEY_HASH_SECRET is required}
       # Phase 7 — AES-256-GCM key used to encrypt webhook secrets at rest

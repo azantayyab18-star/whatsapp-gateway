@@ -1,3 +1,4 @@
+using WhatsAppGateway.Application.Common;
 using WhatsAppGateway.Domain.Entities;
 
 namespace WhatsAppGateway.Application.Repositories;
@@ -14,6 +15,7 @@ public interface IInstanceRepository
     // use GetByIdAsync with that userId before reading or changing the instance.
     Task<Guid?> GetUserIdByIdAsync(Guid id, CancellationToken ct);
 
+    Task<Result<Instance>> CreateWithinLimitAsync(Guid userId, Instance instance, CancellationToken ct);
     Task AddAsync(Guid userId, Instance instance, CancellationToken ct);
     Task UpdateAsync(Guid userId, Instance instance, CancellationToken ct);
     Task<bool> DeleteAsync(Guid userId, Guid id, CancellationToken ct);

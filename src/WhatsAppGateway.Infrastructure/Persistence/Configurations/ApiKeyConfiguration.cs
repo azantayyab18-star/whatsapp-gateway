@@ -28,12 +28,10 @@ public class ApiKeyConfiguration : IEntityTypeConfiguration<ApiKey>
         // stays true on purpose rather than by accident of convention.
         builder.Ignore(k => k.IsActive);
 
-        // Fast lookup path for auth: narrow candidates by prefix before
-        // hashing/comparing the presented key. Not unique — nothing in the
-        // domain establishes prefix uniqueness, so this is a lookup
-        // accelerator, not a uniqueness guarantee. Preserves Phase 1's
-        // existing (non-unique) index.
         builder.HasIndex(k => k.KeyPrefix);
+        builder.HasIndex(k => k.InstanceId);
+        builder.HasOne(k => k.Instance).WithMany().HasForeignKey(k => k.InstanceId)
+            .OnDelete(DeleteBehavior.Cascade);
         builder.HasIndex(k => k.UserId);
 
         builder.HasOne(k => k.User)

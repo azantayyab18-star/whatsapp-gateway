@@ -6,11 +6,6 @@ using WhatsAppGateway.Application.Interfaces;
 
 namespace WhatsAppGateway.Api.Controllers;
 
-// Read-only on purpose: IWebhookDeliveryService.RecordAttemptResultAsync
-// exists (Phase 4) but is not exposed here. Recording what happened when
-// *we* attempted a delivery is the future retry worker's job (Phase 7),
-// called via DI directly — it isn't something an external API caller should
-// be able to report on the gateway's behalf.
 [ApiController]
 [Authorize]
 [Route("api/v1/webhook-deliveries")]
@@ -34,5 +29,5 @@ public class WebhookDeliveriesController : TenantController
     [HttpGet("retryable")]
     [ProducesResponseType(typeof(IReadOnlyList<WebhookDeliveryDto>), 200)]
     public async Task<IActionResult> ListRetryable([FromQuery] int take = 50, CancellationToken ct = default) =>
-        (await _deliveryService.GetRetryableAsync(UserId, take, ct)).ToActionResult();
+        (await _deliveryService.GetRetryableAsync(UserId, Math.Clamp(take, 1, 200), ct)).ToActionResult();
 }
