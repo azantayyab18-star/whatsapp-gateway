@@ -15,6 +15,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.OpenApi.Models;
 using Serilog;
 using WhatsAppGateway.Api.Authentication;
+using WhatsAppGateway.Api.Commands;
 using WhatsAppGateway.Api.HealthChecks;
 using WhatsAppGateway.Api.Middleware;
 using WhatsAppGateway.Application.DTOs;
@@ -373,6 +374,15 @@ if (args.FirstOrDefault() == "rotate-webhook-secrets")
     await db.SaveChangesAsync();
     await transaction.CommitAsync();
     Console.WriteLine($"Re-encrypted {rotated} webhook secrets.");
+    return;
+}
+
+if (args.FirstOrDefault() == "set-user-limits")
+{
+    using var scope = app.Services.CreateScope();
+    var updated = await UserLimitsCommand.ExecuteAsync(scope.ServiceProvider.GetRequiredService<GatewayDbContext>(), args);
+    Console.WriteLine(updated ? "Account limits updated." : "Active account not found.");
+    Environment.ExitCode = updated ? 0 : 1;
     return;
 }
 

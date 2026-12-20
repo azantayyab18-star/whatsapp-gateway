@@ -386,7 +386,7 @@ function Connections({ devices, reload }) {
       <h1>Connections</h1>
       <section>
         <h2>WhatsApp instances</h2>
-        {devices.length >= 2 ? <p>2 of 2 instances in use.</p> : <Form
+        <Form
           label="Create instance"
           onSubmit={async (d, f) => {
             await api("instances", d);
@@ -401,7 +401,7 @@ function Connections({ devices, reload }) {
             pattern="[a-zA-Z0-9_\-]+"
             maxLength={100}
           />
-        </Form>}
+        </Form>
       </section>
       {devices.map((d) => (
         <Device key={d.id} device={d} />

@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.AspNetCore.Hosting;
+using WhatsAppGateway.Api.Commands;
 using WhatsAppGateway.Application.Configuration;
 using WhatsAppGateway.Application.Interfaces;
 using WhatsAppGateway.Infrastructure.Security;
@@ -205,6 +206,32 @@ public class WorkspaceTests(ApiTestFactory factory)
             m => m.Id == queued.MessageId);
         Assert.Contains(await repo.ClaimDueForRetryAsync(due.UtcDateTime, 50, "due", lease, default),
             m => m.Id == queued.MessageId && m.UserId == owner.User.Id);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public async Task Account_limits_command_takes_effect_for_existing_sessions(int limit)
+    {
+        using var client = factory.CreateClient();
+        var owner = await SignInDeveloper(client);
+        Assert.Equal(2, owner.User.MaxInstances);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
+        string[] Args(string instances, string messages) =>
+            ["set-user-limits", owner.User.Email.ToUpperInvariant(), "--max-instances", instances, "--daily-messages", messages];
+
+        await Assert.ThrowsAsync<ArgumentException>(() => UserLimitsCommand.ExecuteAsync(db, Args("0", "100")));
+        await Assert.ThrowsAsync<ArgumentException>(() => UserLimitsCommand.ExecuteAsync(db, Args("5", "-1")));
+        Assert.True(await UserLimitsCommand.ExecuteAsync(db, Args(limit.ToString(), "250")));
+        Assert.Equal(250, (await db.Users.AsNoTracking().SingleAsync(u => u.Id == owner.User.Id)).DailyMessageLimit);
+        for (var i = 0; i < limit; i++)
+        {
+            await Post<InstanceDto>(client, "instances", new { name = $"device-{i}" });
+        }
+        using var denied = await client.PostAsJsonAsync("/api/v1/instances", new { name = "extra" });
+        Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+        Assert.Contains("INSTANCE_LIMIT_REACHED", await denied.Content.ReadAsStringAsync());
     }
 
     [Fact]

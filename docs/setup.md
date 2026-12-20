@@ -36,6 +36,17 @@ Tests:
 - `dotnet test` (integration tests need Docker; they run the engine with
   `ENGINE_MODE=simulated`).
 
+## Account limits
+
+New accounts default to two instances and 100 outbound messages per UTC day.
+To change both limits for an active user, run the following command with positive integers.
+
+~~~sh
+docker compose exec api dotnet WhatsAppGateway.Api.dll set-user-limits developer@example.org --max-instances 5 --daily-messages 250
+~~~
+
+The next creation or send uses the updated limits. Lowering a limit preserves existing instances and messages.
+
 ## Production
 
 Select `docker-compose.yml` explicitly with `-f` to omit the local override. The base configuration keeps PostgreSQL on the Compose network and leaves startup migrations disabled. Set a signup policy with `GATEWAY_INVITE_CODE` or explicitly enable `GATEWAY_ALLOW_OPEN_REGISTRATION`.
