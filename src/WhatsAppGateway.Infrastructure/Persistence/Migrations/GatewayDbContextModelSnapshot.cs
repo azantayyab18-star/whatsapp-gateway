@@ -33,6 +33,10 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("InstanceId").HasColumnType("uuid");
+
+                    b.Property<string>("ProtectedKey").HasColumnType("text");
+
                     b.Property<string>("KeyHash")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -55,6 +59,8 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("InstanceId");
 
                     b.HasIndex("KeyPrefix");
 
@@ -328,7 +334,7 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
                     b.Property<int>("MaxInstances")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
-                        .HasDefaultValue(1);
+                        .HasDefaultValue(2);
 
                     b.Property<string>("NormalizedEmail")
                         .IsRequired()
@@ -457,11 +463,18 @@ namespace WhatsAppGateway.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("WhatsAppGateway.Domain.Entities.ApiKey", b =>
                 {
+                    b.HasOne("WhatsAppGateway.Domain.Entities.Instance", "Instance")
+                        .WithMany()
+                        .HasForeignKey("InstanceId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("WhatsAppGateway.Domain.Entities.User", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Instance");
 
                     b.Navigation("User");
                 });

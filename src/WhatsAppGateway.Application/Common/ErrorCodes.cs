@@ -2,6 +2,8 @@ namespace WhatsAppGateway.Application.Common;
 
 public static class ErrorCodes
 {
+    public const string InstanceKeyLimitReached = "INSTANCE_KEY_LIMIT_REACHED";
+    public const string KeyRevealUnavailable = "KEY_REVEAL_UNAVAILABLE";
     public const string InstanceLimitReached = "INSTANCE_LIMIT_REACHED";
     public const string InstanceNotFound = "INSTANCE_NOT_FOUND";
     public const string InstanceNotConnected = "INSTANCE_NOT_CONNECTED";

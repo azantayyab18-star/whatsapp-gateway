@@ -39,6 +39,7 @@ public class ApiKeyService : IApiKeyService
         var apiKey = new ApiKey
         {
             UserId = userId,
+            InstanceId = request.InstanceId,
             Name = request.Name,
             KeyPrefix = prefix,
             KeyHash = Convert.ToHexString(Hash(Encoding.UTF8.GetBytes(secret))),
@@ -54,7 +55,7 @@ public class ApiKeyService : IApiKeyService
     {
         var keys = await _repository.GetAllAsync(userId, ct);
         return Result<IReadOnlyList<ApiKeyDto>>.Success(keys.Select(k =>
-            new ApiKeyDto(k.Id, k.Name, k.KeyPrefix, k.CreatedAt, k.ExpiresAt, k.RevokedAt)).ToList());
+            new ApiKeyDto(k.Id, k.Name, k.KeyPrefix, k.CreatedAt, k.ExpiresAt, k.RevokedAt, k.InstanceId, k.ProtectedKey != null)).ToList());
     }
 
     public async Task<Result<bool>> RevokeAsync(Guid userId, Guid apiKeyId, CancellationToken ct)
@@ -88,12 +89,12 @@ public class ApiKeyService : IApiKeyService
             var candidateHashBytes = Convert.FromHexString(candidate.KeyHash);
             if (CryptographicOperations.FixedTimeEquals(candidateHashBytes, presentedHashBytes))
             {
-                return Result<ValidatedApiKey>.Success(new ValidatedApiKey(candidate.Id, candidate.UserId));
+                return Result<ValidatedApiKey>.Success(new ValidatedApiKey(candidate.Id, candidate.UserId, candidate.InstanceId));
             }
             if (CryptographicOperations.FixedTimeEquals(candidateHashBytes, legacyHash) &&
                 await _repository.UpgradeHashAsync(candidate.Id, candidate.KeyHash, Convert.ToHexString(presentedHashBytes), ct))
             {
-                return Result<ValidatedApiKey>.Success(new ValidatedApiKey(candidate.Id, candidate.UserId));
+                return Result<ValidatedApiKey>.Success(new ValidatedApiKey(candidate.Id, candidate.UserId, candidate.InstanceId));
             }
         }
 

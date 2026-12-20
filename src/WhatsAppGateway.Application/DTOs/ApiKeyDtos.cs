@@ -1,6 +1,6 @@
 namespace WhatsAppGateway.Application.DTOs;
 
-public sealed record CreateApiKeyRequest(string Name, DateTime? ExpiresAt);
+public sealed record CreateApiKeyRequest(string Name, DateTime? ExpiresAt, Guid? InstanceId = null);
 
 public sealed record CreateApiKeyResponse(
     Guid Id,
@@ -15,6 +15,8 @@ public sealed record ApiKeyDto(
     string KeyPrefix,
     DateTime CreatedAt,
     DateTime? ExpiresAt,
-    DateTime? RevokedAt);
+    DateTime? RevokedAt,
+    Guid? InstanceId = null,
+    bool CanReveal = false);
 
-public sealed record ValidatedApiKey(Guid ApiKeyId, Guid UserId);
+public sealed record ValidatedApiKey(Guid ApiKeyId, Guid UserId, Guid? InstanceId = null);

@@ -13,7 +13,7 @@ public class User
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? LastLoginAt { get; set; }
     public int DailyMessageLimit { get; set; } = 100;
-    public int MaxInstances { get; set; } = 1;
+    public int MaxInstances { get; set; } = 2;
 
     public ICollection<RefreshToken> RefreshTokens { get; set; } = new List<RefreshToken>();
 }

@@ -59,7 +59,8 @@ public class InstanceRepository : IInstanceRepository
         }
 
         var count = await _context.Instances.CountAsync(i => i.UserId == userId, ct);
-        if (count >= user.MaxInstances)
+        var limit = userId == Guid.Empty ? user.MaxInstances : Math.Min(user.MaxInstances, 2);
+        if (count >= limit)
         {
             return AppError.Conflict(ErrorCodes.InstanceLimitReached, "The account has reached its instance limit.");
         }

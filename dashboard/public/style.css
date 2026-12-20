@@ -64,15 +64,8 @@ strong {
   font-weight: 750;
   letter-spacing: -0.03em;
 }
-.mark {
-  background: #c2f18f;
-  color: #183e31;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  font-size: 1.5rem;
+.brand-logo {
+  flex-shrink: 0;
 }
 .auth {
   max-width: 1040px;
@@ -343,3 +336,11 @@ img {
     padding: 10px;
   }
 }
+
+.standalone { max-width: 54rem; margin: 0 auto; padding: 2rem 1.25rem; }
+.standalone .brand, .standalone form { margin-bottom: 1.5rem; }
+.standalone h2 { margin-top: 1.5rem; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.key-row { border-top: 1px solid var(--border, #cdded5); padding: .8rem 0; }
+.inline-code { display: inline; padding: .1rem .25rem; }
+pre code { white-space: pre-wrap; overflow-wrap: anywhere; }

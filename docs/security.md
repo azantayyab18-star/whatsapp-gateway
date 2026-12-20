@@ -122,3 +122,10 @@ Open registration returns HTTP 409 for a duplicate email, which can reveal that 
 Access tokens expire within 15 minutes. The API caches account status and role for 30 seconds. Reuse of a refresh token marked as rotated revokes the account's active refresh tokens. Rotation markers are recorded for rotations made after this upgrade.
 
 The API and Vercel dashboard apply browser security headers, including a same-origin content security policy with data images for pairing QR codes. Caddy adds HSTS at the HTTPS entry point. Vercel rewrites API calls under the dashboard origin.
+
+New instance API keys store an authenticated encrypted copy for reveal by
+the signed-in owner. List endpoints return prefixes. Revoking a key clears
+its encrypted copy. Legacy keys have no encrypted copy. The existing
+`rotate-webhook-secrets` command also rotates encrypted API keys under the
+same configured key ring. Pass API keys in the Authorization header. The
+browser test page keeps the URL free of credentials.

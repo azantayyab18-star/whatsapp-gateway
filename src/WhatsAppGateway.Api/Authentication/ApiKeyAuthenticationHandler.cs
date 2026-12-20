@@ -9,6 +9,9 @@ namespace WhatsAppGateway.Api.Authentication;
 
 public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthenticationOptions>
 {
+    public const string KeyIdClaim = "gateway_api_key_id";
+    public const string InstanceIdClaim = "gateway_api_key_instance";
+
     private const string HeaderName = "Authorization";
     private const string SchemePrefix = "Bearer ";
 
@@ -52,7 +55,16 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
             return AuthenticateResult.Fail("Invalid, revoked, or expired API key.");
         }
 
-        var claims = new[] { new Claim(ClaimTypes.NameIdentifier, result.Value!.UserId.ToString()) };
+        var key = result.Value!;
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, key.UserId.ToString()),
+            new(KeyIdClaim, key.ApiKeyId.ToString())
+        };
+        if (key.InstanceId is { } instanceId)
+        {
+            claims.Add(new Claim(InstanceIdClaim, instanceId.ToString()));
+        }
         var identity = new ClaimsIdentity(claims, ApiKeyAuthenticationOptions.SchemeName);
         var principal = new ClaimsPrincipal(identity);
         var ticket = new AuthenticationTicket(principal, ApiKeyAuthenticationOptions.SchemeName);

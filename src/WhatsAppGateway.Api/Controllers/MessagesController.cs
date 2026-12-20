@@ -3,6 +3,7 @@ using WhatsAppGateway.Api.Middleware;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WhatsAppGateway.Api.Extensions;
+using WhatsAppGateway.Application.Common;
 using WhatsAppGateway.Application.DTOs;
 using WhatsAppGateway.Application.Interfaces;
 
@@ -10,6 +11,7 @@ namespace WhatsAppGateway.Api.Controllers;
 
 [ApiController]
 [Authorize]
+[InstanceKeyScope]
 [Route("api/v1")]
 public class MessagesController : TenantController
 {
@@ -60,4 +62,16 @@ public class MessagesController : TenantController
     [ProducesResponseType(404)]
     public async Task<IActionResult> Get(Guid messageId, CancellationToken ct) =>
         (await _messageService.GetAsync(UserId, messageId, ct)).ToActionResult();
+
+    [HttpGet("instances/{instanceId:guid}/messages/{messageId:guid}")]
+    public async Task<IActionResult> GetForInstance(Guid instanceId, Guid messageId, CancellationToken ct)
+    {
+        var result = await _messageService.GetAsync(UserId, messageId, ct);
+        if (result.IsSuccess && result.Value!.InstanceId != instanceId)
+        {
+            return Result<MessageDto>.Failure(
+                AppError.NotFound(ErrorCodes.MessageNotFound, "Message was not found.")).ToActionResult();
+        }
+        return result.ToActionResult();
+    }
 }

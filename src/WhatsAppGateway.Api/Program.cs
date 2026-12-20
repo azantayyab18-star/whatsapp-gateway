@@ -351,6 +351,12 @@ if (args.FirstOrDefault() == "rotate-webhook-secrets")
         hook.SecretHash = protector.Protect(protector.Unprotect(hook.SecretHash));
         rotated++;
     }
+    var keys = await db.ApiKeys.FromSqlRaw(
+        """SELECT * FROM "ApiKeys" WHERE "ProtectedKey" IS NOT NULL FOR UPDATE""").ToListAsync();
+    foreach (var key in keys.Where(key => protector.NeedsRotation(key.ProtectedKey!)))
+    {
+        key.ProtectedKey = protector.Protect(protector.Unprotect(key.ProtectedKey!));
+    }
     await db.SaveChangesAsync();
     await transaction.CommitAsync();
     Console.WriteLine($"Re-encrypted {rotated} webhook secrets.");
@@ -430,8 +436,11 @@ app.Use(async (context, next) =>
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<InstanceKeyScopeMiddleware>();
 
 app.MapControllers();
+app.MapFallbackToFile("/test-key", "index.html");
+app.MapFallbackToFile("/developer-guide", "index.html");
 var nonAggregateHealthChecks = new HashSet<string>
     { "whatsapp-engine", "webhook-delivery-worker", "engine-event-worker", "message-processing-worker" };
 app.MapHealthChecks("/health", new HealthCheckOptions

@@ -64,6 +64,7 @@ public class ApiKeyRepository : IApiKeyRepository
         }
 
         apiKey.RevokedAt = DateTime.UtcNow;
+        apiKey.ProtectedKey = null;
         await _context.SaveChangesAsync(ct);
         return true;
     }

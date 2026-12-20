@@ -29,6 +29,9 @@ public class ApiKeyConfiguration : IEntityTypeConfiguration<ApiKey>
         builder.Ignore(k => k.IsActive);
 
         builder.HasIndex(k => k.KeyPrefix);
+        builder.HasIndex(k => k.InstanceId);
+        builder.HasOne(k => k.Instance).WithMany().HasForeignKey(k => k.InstanceId)
+            .OnDelete(DeleteBehavior.Cascade);
         builder.HasIndex(k => k.UserId);
 
         builder.HasOne(k => k.User)
