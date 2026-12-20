@@ -1,3 +1,5 @@
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using System.Net;
 using Microsoft.AspNetCore.Hosting;
 using WhatsAppGateway.Api.Commands;
@@ -179,6 +181,54 @@ public class WorkspaceTests(ApiTestFactory factory)
         var db = scope.ServiceProvider.GetRequiredService<GatewayDbContext>();
         Assert.Null((await db.ApiKeys.SingleAsync(k => k.Id == key.Id)).ProtectedKey);
         Assert.NotNull((await db.ApiKeys.SingleAsync(k => k.Id == old.Id)).ProtectedKey);
+    }
+
+    private sealed class KeyLookupCounter : DbCommandInterceptor
+    {
+        private int _count;
+        public int Count => _count;
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("FROM \"ApiKeys\"") && command.CommandText.Contains("\"KeyPrefix\""))
+            {
+                Interlocked.Increment(ref _count);
+            }
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task Send_validates_a_scoped_key_once_and_challenges_missing_or_invalid_credentials()
+    {
+        using var owner = factory.CreateClient();
+        await SignInDeveloper(owner);
+        var instance = await Post<InstanceDto>(owner, "instances", new { name = "lookup" });
+        var key = await Post<CreateApiKeyResponse>(owner, "api-keys", new { name = "send" });
+        var lookups = new KeyLookupCounter();
+        using var counted = factory.WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services => services.ConfigureDbContext<GatewayDbContext>(
+                options => options.AddInterceptors(lookups))));
+        using var client = counted.CreateClient();
+        var path = $"/api/v1/instances/{instance.Id}/messages/text";
+        var request = new SendTextRequest("923001234567", "count", "lookup", DateTimeOffset.UtcNow.AddHours(1));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key.PlaintextKey);
+        using var sent = await client.PostAsJsonAsync(path, request);
+        Assert.Equal(HttpStatusCode.Created, sent.StatusCode);
+        Assert.Equal(1, lookups.Count);
+
+        foreach (var token in new[] { "invalid.key", null })
+        {
+            client.DefaultRequestHeaders.Authorization = token is null ? null : new AuthenticationHeaderValue("Bearer", token);
+            using var rejected = await client.PostAsJsonAsync(path, request);
+            Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+            var json = await rejected.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+            Assert.False(json.GetProperty("success").GetBoolean());
+            Assert.Equal("UNAUTHORIZED", json.GetProperty("error").GetProperty("code").GetString());
+            Assert.Equal(2, lookups.Count);
+        }
     }
 
     [Fact]

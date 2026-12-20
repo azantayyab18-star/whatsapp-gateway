@@ -1,7 +1,5 @@
 using System.Net;
 using Microsoft.AspNetCore.HttpOverrides;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.RateLimiting;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -442,23 +440,10 @@ if (app.Configuration.GetValue<int?>("HTTPS_PORT") is > 0)
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRouting();
-app.Use(async (context, next) =>
-{
-    // Send and reveal endpoints need a validated identity before the limiter runs.
-    if (context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName is GatewayRateLimiting.SendMessage or GatewayRateLimiting.KeyReveal)
-    {
-        var authentication = await context.AuthenticateAsync();
-        if (authentication.Succeeded)
-        {
-            context.User = authentication.Principal!;
-        }
-    }
-
-    await next(context);
-});
+// Authenticate once so account-based limiters and authorization share the same principal.
+app.UseAuthentication();
 app.UseMiddleware<KeyRevealAuditMiddleware>();
 app.UseRateLimiter();
-app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<InstanceKeyScopeMiddleware>();
 
