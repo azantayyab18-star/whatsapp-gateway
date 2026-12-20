@@ -49,7 +49,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/api/v1/instances/$id/m
 ```
 
 Check: each response has `status: "Sent"`, the messages arrive on the
-recipient's phone, and `GET /api/v1/messages/{messageId}` shows an
+recipient's phone, and `GET /api/v1/instances/{instanceId}/messages/{messageId}` shows an
 `externalMessageId`.
 
 ## 5. Receive

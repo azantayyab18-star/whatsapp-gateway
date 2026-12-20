@@ -232,6 +232,35 @@ public class WorkspaceTests(ApiTestFactory factory)
     }
 
     [Fact]
+    public async Task Scoped_poll_requires_matching_key_instance_and_message()
+    {
+        using var client = factory.CreateClient();
+        await SignInDeveloper(client);
+        var first = await Post<InstanceDto>(client, "instances", new { name = "first" });
+        var second = await Post<InstanceDto>(client, "instances", new { name = "second" });
+        var key = await Post<CreateApiKeyResponse>(client, "api-keys", new { name = "poll", instanceId = first.Id });
+        async Task<Guid> Queue(Guid id) =>
+            (await Post<SendMessageResponse>(client, $"instances/{id}/messages/text",
+                new SendTextRequest("923001234567", "poll", null, DateTimeOffset.UtcNow.AddDays(1)))).MessageId;
+
+        var own = await Queue(first.Id);
+        var other = await Queue(second.Id);
+        var accountRoute = $"/api/v1/messages/{own}";
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(accountRoute)).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key.PlaintextKey);
+        var route = $"/api/v1/instances/{first.Id}/messages";
+        var message = await client.GetFromJsonAsync<Envelope<MessageDto>>($"{route}/{own}");
+        Assert.Equal(own, message!.Data.Id);
+        Assert.Equal("Queued", message.Data.Status);
+        using var crossInstance = await client.GetAsync($"/api/v1/instances/{second.Id}/messages/{other}");
+        Assert.Equal(HttpStatusCode.Forbidden, crossInstance.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(accountRoute)).StatusCode);
+        using var mismatch = await client.GetAsync($"{route}/{other}");
+        Assert.Equal(HttpStatusCode.NotFound, mismatch.StatusCode);
+        Assert.Contains("MESSAGE_NOT_FOUND", await mismatch.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Scheduled_message_is_owned_by_key_holder_and_claimed_only_when_due()
     {
         using var first = factory.CreateClient();

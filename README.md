@@ -23,7 +23,9 @@ The admin overview shows registered accounts, instance counts and queued message
 
 Open **Developer guide** in the dashboard for copyable examples in Python, .NET, Java, Node.js, PHP, Go, Ruby, and curl. Use **Test a key in your browser** under API keys, or open **http://localhost:8080/test-key** locally. The test page puts the pasted key in the API request header and reports its instance without sending anything.
 
-New instance keys can be revealed again by their signed-in owners. Older keys store only a hash. Create a replacement if you need another copy of an older key.
+An **instance key** works only on its own message routes and `GET /api/v1/key-test`. A **full account key** or **dashboard access token (JWT)** can access other workspace routes, including instance management. Sign in to create instance keys or reveal secrets. Admin actions require an admin JWT.
+
+Copy a new key at creation. When reveal is enabled, the owner can enter their current password to see a stored key for 30 seconds. Replace keys that have no stored copy.
 
 ## Send from your project
 
@@ -36,6 +38,13 @@ curl "$GATEWAY_URL/api/v1/instances/$INSTANCE_ID/messages/text" \
 ```
 
 For a scheduled send, include a future ISO 8601 `scheduledAt` with a UTC offset, such as `"2030-05-20T09:00:00+05:00"`. Text, image and document requests accept this field. The response contains a message ID and status. Poll `GET /api/v1/instances/{instanceId}/messages/{messageId}` to read the result. Reuse the same client message ID when retrying a submission.
+
+Set `MESSAGE_ID` to the `data.messageId` from the send response. Use the same instance and key to check `data.status`.
+
+```sh
+curl "$GATEWAY_URL/api/v1/instances/$INSTANCE_ID/messages/$MESSAGE_ID" \
+  -H "Authorization: Bearer $GATEWAY_KEY"
+```
 
 PostgreSQL persists queued messages. The worker picks them up on its first poll after their due time (five seconds between polls by default). After downtime, it processes overdue messages when the service returns. A disconnected device can cause a send to fail. The history shows its status and error. Delivery timing also depends on queue load and WhatsApp connectivity.
 

@@ -305,7 +305,11 @@ function DeveloperGuide() {
     <CopyButton key={language} value={samples[language]} label="Copy example" />
     <h2>Schedule and check delivery</h2>
     <p>Add <code className="inline-code">scheduledAt</code> in ISO 8601 format with an offset to schedule a send. Save the returned <code className="inline-code">messageId</code> and retrieve it with the same Bearer header.</p>
-    <code>GET /api/v1/instances/INSTANCE_ID/messages/MESSAGE_ID</code>
+    <code>{"GET /api/v1/instances/{instanceId}/messages/{messageId}"}</code>
+    <p>Use the instance ID from the send request and read <code className="inline-code">data.status</code> in the response.</p>
+    <h2>Which credential should I use?</h2>
+    <p>An instance key can send, list and check messages only for its own instance. It also works with <code className="inline-code">GET /api/v1/key-test</code>.</p>
+    <p>Use a full account key or dashboard access token (JWT) for other workspace routes. Sign in to create an instance key or reveal a stored key with your current password. Admin routes require an admin JWT.</p>
     <p>Keep your key on your backend. Use the browser tester to check credentials without sending a message.</p>
     <a href="/">Dashboard</a> · <a href="/test-key">Test an API key</a>
   </main>;

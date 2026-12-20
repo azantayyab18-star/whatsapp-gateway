@@ -4,7 +4,7 @@ The Oracle VM runs the API, WhatsApp engine, PostgreSQL, message workers and HTT
 
 ## Oracle
 
-1. Create an Always Free–eligible Linux VM in your Oracle home region. Check the console's eligibility label and your tenancy's remaining allowance. Capacity varies, and Oracle can reclaim an idle VM. Back up PostgreSQL, the WhatsApp sessions volume and your encryption key. [Oracle Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+1. Create an Always Free–eligible Linux VM in your Oracle home region. Check the console's eligibility label and your tenancy's remaining allowance. Capacity varies, and Oracle can reclaim an idle VM. Back up PostgreSQL, the WhatsApp sessions volume and the encryption keys for webhooks and API keys. [Oracle Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
 2. Point a DNS hostname you control at the VM's public address. Allow inbound TCP 80 and 443 in OCI and the host firewall. Restrict SSH to your management address. The API binds to loopback on the host. PostgreSQL and the engine stay on the Compose network.
 3. Install Docker with Compose, copy this repository to the VM, then configure `.env` as described in the README. Set `GATEWAY_HOST` to the DNS hostname without a scheme and `ENGINE_MODE=real` for phone pairing. Set `GATEWAY_INVITE_CODE` for invite-only signup, or explicitly set `GATEWAY_ALLOW_OPEN_REGISTRATION=true` to accept public signup.
 4. Run the following from the repository root. Caddy obtains the certificate and proxies HTTPS to the API.

@@ -11,18 +11,40 @@ The base path is `/api/v1`. Successful requests return `{"success":true,"data":.
 | POST /auth/logout | Revoke the supplied refreshToken. An issued access token expires at accessTokenExpiresAt. |
 | GET /admin/users | Read account and queue totals per user. Requires an admin access token. |
 | POST, GET /api-keys | Sign in to create an instance key with name, instanceId and optional expiresAt, or list your keys. Lists show prefixes and instance IDs. |
-| POST /api-keys/{id}/reveal | Return the original secret of an active instance key to its signed-in owner. |
+| POST /api-keys/{id}/reveal | Send `{"password":"<current password>"}` with the owner’s JWT to retrieve a stored active key. |
 | GET /key-test | Verify an API key and return its instance without sending a message. |
 | POST /api-keys/{id}/revoke | Revoke a key. |
 | POST, GET /instances | Create an instance with name, or list your instances. |
 | POST /instances/{id}/connect | Start pairing. Retrieve /instances/{id}/qr and poll /instances/{id}/status until Connected. |
 | POST /instances/{id}/logout | Disconnect the paired device. |
-| POST /instances/{id}/messages/text | Send to a recipient using to and text. |
-| POST /instances/{id}/messages/media or /document | Send to a recipient using to and an HTTPS mediaUrl. |
-| GET /instances/{id}/messages | List messages, most recent first, with optional skip and take. |
-| GET /instances/{id}/messages/{messageId} | Read an individual message, including status, errorMessage and nextAttemptAt. |
+| POST /instances/{instanceId}/messages/text | Send to a recipient using to and text. |
+| POST /instances/{instanceId}/messages/media or /document | Send to a recipient using to and an HTTPS mediaUrl. |
+| GET /instances/{instanceId}/messages | List messages, most recent first, with optional skip and take. |
+| GET /instances/{instanceId}/messages/{messageId} | Read an individual message, including status, errorMessage and nextAttemptAt. |
 
-Send the dashboard access token or project API key as `Authorization: Bearer <token>` to workspace endpoints. Instance keys grant access to the message endpoints of their assigned instance and the key test endpoint. Dashboard tokens can manage the account. Legacy credentials retain their account-wide API access. Recipients use international digits without a leading plus sign. Supply an optional future `scheduledAt` (ISO 8601, with UTC offset) to queue either text or media. A repeated `clientMessageId` within the same instance returns the original message.
+Send the dashboard access token or project API key as `Authorization: Bearer <token>` to workspace endpoints. Use HTTPS outside local development.
+
+| Credential | Access |
+| --- | --- |
+| Instance API key | Send, list and poll messages for its own instance, plus `GET /api/v1/key-test`. |
+| Full account API key | Workspace endpoints across owned instances, including account-wide message lookup and key testing. |
+| Dashboard access token (JWT) | Workspace management, including instance key creation and password-protected reveal. Admin endpoints require the admin role. Key testing requires an API key. |
+
+## Poll a message
+
+Keep `data.messageId` from the send response. Call `GET /api/v1/instances/{instanceId}/messages/{messageId}` with the same Bearer header and read `data.status`. With an instance key, another instance’s route or the account-wide lookup returns HTTP 403. A message from a different instance under the same account returns HTTP 404 when requested through the key’s own route.
+
+## Reveal an API key
+
+Send `POST /api/v1/api-keys/{id}/reveal` with the signed-in owner’s JWT and a JSON body containing `{"password":"<current password>"}`. The ID is the key record ID from the list. A successful response contains `data.plaintextKey`. Keep it out of logs, URLs and browser storage.
+
+A wrong password returns HTTP 403 and counts toward the default five attempts per user per minute. HTTP 429 includes `RATE_LIMITED` and `Retry-After`. Operators can set `RateLimiting:KeyReveal:PermitLimit` and `RateLimiting:KeyReveal:WindowSeconds`. Authenticated attempts, including failures, are audited with the user ID, key ID, client IP and outcome.
+
+Set an independent `API_KEY_ENCRYPTION_KEY` for the API, as described in [security](security.md). `ApiKeySecurity:AllowReveal` defaults to true. Setting it to false enables the safest mode, showing new secrets once at creation. Disabled reveal or an unavailable stored copy returns HTTP 409 with `KEY_REVEAL_UNAVAILABLE`.
+
+## Sending and quotas
+
+Recipients use international digits without a leading plus sign. Supply an optional future `scheduledAt` (ISO 8601, with UTC offset) to queue either text or media. A repeated `clientMessageId` within the same instance returns the original message.
 
 Message submissions count toward the account's daily outbound quota when the gateway creates the message, including scheduled messages. The quota resets at midnight UTC. A submission above the quota returns HTTP 429 with `RATE_LIMITED`. Reusing a message ID through `clientMessageId` leaves the quota unchanged. Creating an instance above the account limit returns HTTP 409 with `INSTANCE_LIMIT_REACHED`. Both quotas apply to administrators. New accounts default to two instances. Operators can change the account limit. Each instance supports two active keys. A third active key returns HTTP 409 with `INSTANCE_KEY_LIMIT_REACHED`.
 
